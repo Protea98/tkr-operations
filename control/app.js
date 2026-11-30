@@ -107,7 +107,7 @@ async function discardChanges() {
   const n = undo.filter(u => recs.find(x => x.id === u.id)?.kind !== "log").length; await clearUndo(); syncSoon(); return n;
 }
 async function put(r, log, asBy) {
-  if (me && !me.admin && r.kind !== "duty" && r.kind !== "log" && !["doc", "pre", "svc"].includes(r.kind)) { const x = dutyLive(); if (x && x.sid !== me.sid) { dutyCheck(); throw new Error("not on duty"); } }   // only the person on duty can change anything
+  if (me && !me.admin && r.kind !== "duty" && r.kind !== "log" && !["doc", "pre", "svc"].includes(r.kind) && !(r.kind === "ev" && r.jc)) { const x = dutyLive(); if (x && x.sid !== me.sid) { dutyCheck(); throw new Error("not on duty"); } }   // only the person on duty can change anything
   const old = recs.find(x => x.id === r.id); journal(r.id, old);
   if (r.kind === "hr") { const a0 = old?.cells || {}, b0 = r.cells || {}, ct = { ...(old?.ct || {}), ...(r.ct || {}) }, t0 = Date.now();   // when each hour box last changed (also when it was emptied), so PCs merge box by box
     for (const k of new Set([...Object.keys(a0), ...Object.keys(b0)])) if ((a0[k] || "") !== (b0[k] || "")) ct[k] = t0; r = { ...r, ct }; }
@@ -873,7 +873,7 @@ function maintView() { const d = mntDay || today(), E = mntEvents(d), all = mntD
   const miss = E.filter(e => !mntDocs(e, d).some(x => x.type === "Job card"));
   return pageHead("Maintenance", "Breakdowns and job cards", "Every breakdown and planned maintenance logged in the Control Room, with its job card, quotation and requisition", "")
     + `<section class="card"><h3 style="margin-top:0">Download as one PDF</h3><div class="row" style="gap:10px;flex-wrap:wrap;align-items:end"><label>From <input type="date" id="mntFrom" value="${mntFrom || d}" max="${today()}"></label><label>To <input type="date" id="mntTo" value="${mntTo || d}" max="${today()}"></label>
-      <button class="primary" data-mntpdf="Job card">Job cards (PDF)</button><button data-mntpdf="">Job cards, quotations and requisitions (PDF)</button></div><p class="muted" style="margin:6px 0 0">One PDF with a TKR cover page listing every stop and document, then the documents in date order. Word and Excel files are listed on the cover (they can't go inside a PDF).</p></section>`
+      <button class="primary" data-mntpdf="Job card">Job cards (PDF)</button><button data-mntpdf="">Job cards, quotations and requisitions (PDF)</button>${me?.admin && !recs.some(r => r.id === PACK_30NOV.key) ? `<label class="btn" style="cursor:pointer">Import scanned pack 24–30 Nov (PDF)<input type="file" data-mntimp="1" accept="application/pdf" hidden></label>` : ""}</div><p class="muted" style="margin:6px 0 0">One PDF with a TKR cover page listing every stop and document, then the documents in date order. Word and Excel files are listed on the cover (they can't go inside a PDF).</p></section>`
     + (() => { const W = mntWaiting(); return `<section class="card mntwait${W.length ? " need" : ""}"><h3 style="margin-top:0">${W.length ? `Waiting for a job card (${W.length})` : "Nothing waiting"}</h3>${W.length ? `<p class="muted" style="margin:0 0 8px">Breakdowns and planned maintenance logged by the control room in the last 14 days with no job card yet. Upload the job card, quotation and requisition here.</p><div class="row" style="gap:8px;margin:0 0 10px;flex-wrap:wrap"><button class="primary" data-mntwa="wa">WhatsApp the list to the mechanics</button><button data-mntwa="copy">Copy the list</button></div><table class="mini mnt"><tbody>${W.map(e => { const a = toMs(e.start), dd = dayOfMs(a), sh = shOf(a); return `<tr class="${e.type === "BD" ? "bad" : ""}"><td><b>${esc(e.machine)}</b></td><td>${e.type === "BD" ? "Breakdown" : "Planned maintenance"}</td><td>${fmt(e.start.slice(0, 10)).slice(0, 5)} ${hhmm(e.start)} – ${e.end ? hhmm(e.end) : "still down"}</td><td>${esc(e.reason || hrNote(e) || "-")}</td><td>${me ? `<button class="sm primary" data-mntup="${esc(e.id)}|Job card|${dd}|${sh}">Upload documents</button>` : ""}</td></tr>`; }).join("")}</tbody></table>` : `<p class="muted" style="margin:0">Every breakdown and planned maintenance in the last 14 days has a job card.</p>`}</section>`; })()
     + `<div class="dnav"><button data-mntday="-1" aria-label="Day before">‹</button><input type="date" id="mntPick" value="${d}" max="${today()}"><button data-mntday="1" aria-label="Next day" ${d >= today() ? "disabled" : ""}>›</button></div>`
     + `<div class="tiles ctiles"><div class="tile ${E.filter(e => e.type === "BD").length ? "alert" : ""}"><div class="l">Breakdowns</div><div class="n">${E.filter(e => e.type === "BD").length}</div><div class="s">${fmt(d)}</div></div>
@@ -884,6 +884,42 @@ function maintView() { const d = mntDay || today(), E = mntEvents(d), all = mntD
       return `<tr class="${e.type === "BD" ? "bad" : ""}"><td><b>${esc(e.machine)}</b></td><td>${e.type === "BD" ? "Breakdown" : "Planned maintenance"}</td><td>${fmt(e.start.slice(0, 10)).slice(0, 5)} ${hhmm(e.start)} – ${e.end ? fmt(e.end.slice(0, 10)).slice(0, 5) + " " + hhmm(e.end) : "still down"}</td><td>${esc(e.reason || hrNote(e) || "-")}</td>
         ${MDOCS.map(t => { const X = D.filter(x => x.type === t); return `<td>${X.map(x => `<button class="sm ghost" data-dview="${esc(x.id)}" title="${esc(x.name)}">✓ ${esc(t)}</button>`).join(" ")}${me ? `<button class="sm${t === "Job card" && !X.length ? " primary" : ""}" data-mntup="${esc(e.id)}|${t}|${d}|${sh}">+ ${t === "Job card" ? "job card" : t.toLowerCase()}</button>` : ""}</td>`; }).join("")}</tr>`; }).join("") || `<tr><td colspan="7">No breakdowns or planned maintenance logged for ${fmt(d)}.</td></tr>`}</tbody></table></section>`; }
 const hrNote = e => { const d = dayOfMs(toMs(e.start)), sh = shOf(toMs(e.start)); return (byId(`hr_${d}_${e.machine}`)?.notes?.[sh] || "").trim(); };
+/* job cards work hand in hand with the breakdown log: a job card with its start and end time is linked to the breakdown or maintenance logged for that machine at that time,
+   and when the control room didn't log one, the stop is logged from the job card (backdated) so the job card is the evidence for it */
+function jcMatch(m, a, b) { return downEvs(m).filter(e => (e.type === "BD" || e.type === "PM") && toMs(e.start) < b + 30 * 6e4 && evEnd(e) > a - 30 * 6e4).sort((x, y) => Math.abs(toMs(x.start) - a) - Math.abs(toMs(y.start) - a))[0] || null; }
+async function jcLink(m, d, s, e, type = "PM", note = "") { if (!m || !d || !s) return ""; const a = toMs(`${d}T${s}`); let b = e ? toMs(`${d}T${e}`) : a + 36e5; if (b <= a) b += 864e5;
+  const hit = jcMatch(m, a, b); if (hit) { if (note && !hit.reason) await put({ ...hit, reason: note }, `${m}: reason from the job card – ${note}`).catch(() => {}); return hit.id; }
+  if (!e) return "";   // no end time on the job card: attach it to the day, don't guess how long it was
+  const ev = { id: "ev_" + uid(), kind: "ev", ym: d.slice(0, 7), machine: m, group: groupOf(m), type, start: isoOf(a), end: isoOf(b), endBy: me?.name || "", reason: note || (type === "PM" ? "Service" : ""), jc: 1 };
+  await put(ev, `${m}: ${TYPES[type].toLowerCase()} ${fmt(d).slice(0, 5)} ${s}–${e} logged from the job card${note ? " – " + note : ""}`); return ev.id; }
+/* the scanned pack of 30/11/2026 (job cards and pre-use checklists 24–30 Nov): which pages belong to which machine, date and time */
+const PACK_30NOV = { pages: 50, key: "import_pack_2026-11-30", list: [
+  [[1], "TKR026", "2026-11-28", "Night", "Checklist"], [[2], "TKR026", "2026-11-30", "Day", "Checklist"], [[3], "TKR026", "2026-11-29", "Day", "Checklist"], [[4], "TKR026", "2026-11-29", "Night", "Checklist"],
+  [[5], "TKR026", "2026-11-28", "Night", "Checklist"], [[6], "TKR026", "2026-11-28", "Day", "Checklist"], [[7], "TKR026", "2026-11-27", "Night", "Checklist"],
+  [[12], "TKRH015", "2026-11-30", "Day", "Checklist"], [[13], "LDV011", "2026-11-30", "Day", "Checklist"],
+  [[8, 9], "TKRH021", "2026-11-30", "", "Job card", "07:34", "08:37", "Daily service"], [[10, 11], "TKRH020", "2026-11-30", "", "Job card", "07:15", "08:10", "Daily service"],
+  [[14, 15], "TKRH019", "2026-11-24", "", "Job card", "06:30", "06:52", "Daily service"], [[16, 17], "TKRH011", "2026-11-24", "", "Job card", "07:05", "07:15", "Daily service"],
+  [[18, 19], "TKRH020", "2026-11-24", "", "Job card", "07:25", "07:40", "Daily service"], [[20, 21], "TKRH015", "2026-11-24", "", "Job card", "08:00", "08:40", "Daily service"],
+  [[22, 23, 24, 25], "TKRH021", "2026-11-24", "", "Job card", "14:45", "16:34", "Weekly service"], [[26, 27], "TKRH017", "2026-11-25", "Day", "Job card", "", "", "Daily service"],
+  [[28, 29], "TKRH019", "2026-11-25", "", "Job card", "10:05", "10:37", "Daily service – installed a hammer pin"], [[30, 31], "TKRH015", "2026-11-25", "", "Job card", "09:13", "09:57", "Daily service"],
+  [[32, 33], "TKRH020", "2026-11-25", "", "Job card", "08:15", "11:00", "Daily service"], [[34, 35], "TKRH011", "2026-11-25", "", "Job card", "14:48", "16:27", "Weekly service"],
+  [[36, 37], "TKRH021", "2026-11-25", "", "Job card", "16:00", "16:32", "Daily service – tightened hammer bolt and nut"], [[38, 39, 40], "TKRH020", "2026-11-26", "", "Job card", "07:30", "10:00", "Weekly service"],
+  [[41, 42], "TKRH019", "2026-11-26", "", "Job card", "10:00", "10:30", "Daily service – replaced centre bolts"], [[43, 44], "TKRH020", "2026-11-26", "", "Job card", "06:52", "07:00", "Daily service"],
+  [[45, 46], "TKRH021", "2026-11-26", "", "Job card", "11:00", "11:50", "Daily service"], [[47, 48], "TKRH011", "2026-11-26", "", "Job card", "09:10", "09:50", "Daily service – replaced worn out bolts"],
+  [[49, 50], "TKRH015", "2026-11-30", "", "Job card", "08:55", "", "Daily service – replaced nail bush pin, tightened hammer pin bolts"]] };
+async function importPack(file) { const P = PACK_30NOV;
+  if (recs.some(r => r.id === P.key)) { toast("This pack was already imported."); return; }
+  await new Promise((res, rej) => { if (window.PDFLib) return res(); const sc = document.createElement("script"); sc.src = "../lib/pdf-lib.min.js"; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
+  const { PDFDocument } = window.PDFLib, src = await PDFDocument.load(await file.arrayBuffer(), { ignoreEncryption: true });
+  if (src.getPageCount() !== P.pages) { toast(`This isn't the job card pack of 30/11 (it has ${src.getPageCount()} pages, the pack has ${P.pages}).`); return; }
+  let n = 0, made = 0; const before = R("ev").length;
+  for (const [pages, m, d, sh0, t, s, e, note] of P.list) { const out = await PDFDocument.create(); for (const pg of await out.copyPages(src, pages.map(x => x - 1))) out.addPage(pg);
+    const bytes = await out.save(), sh = sh0 || shOf(toMs(`${d}T${s || "12:00"}`)), ev = t === "Job card" ? await jcLink(m, d, s, e, "PM", note) : "";
+    const name = `${m} ${t.toLowerCase()} ${fmt(d).slice(0, 5).replace("/", "-")}${s ? " " + s.replace(":", "h") : " " + sh.toLowerCase()}.pdf`;
+    n += await storeDocs([new File([bytes], name, { type: "application/pdf" })], { m, t, d, sh, ev }); toast(`Importing… ${n} of ${P.list.length}`); }
+  made = R("ev").length - before;
+  await put({ id: P.key, kind: "seed", ym: "setup", at: Date.now(), date: today() }, `Scanned pack imported by ${me?.name || "Admin"}: ${n} documents (job cards 24–30 Nov and pre-use checklists), ${made} services logged from the job cards where the control room had none`);
+  render(); popupMsg("Pack imported", `${n} documents saved. ${made} service stop${made === 1 ? "" : "s"} logged from the job cards where the control room had none; the others were linked to the breakdown or maintenance already logged.`); }
 function mntForm(evId, t, d, sh) { const e = recs.find(x => x.id === evId) || {};
   return `<form id="fMnt" class="form" data-ev="${esc(evId)}" data-m="${esc(e.machine || "")}" data-d="${d}" data-sh="${sh}"><p class="muted" style="margin-top:0">${esc(e.machine || "")} · ${e.type === "BD" ? "breakdown" : "planned maintenance"} ${e.start ? fmt(e.start.slice(0, 10)).slice(0, 5) + " " + hhmm(e.start) : ""}${e.reason ? " · " + esc(e.reason) : ""}</p>
     ${MDOCS.map(x => `<label class="pick" style="display:flex;flex-direction:column;gap:6px;margin-top:10px">${x} <input type="file" name="${x}" multiple accept="image/*,application/pdf,.doc,.docx,.xls,.xlsx" ${x === t ? "autofocus" : ""}></label>`).join("")}
@@ -1463,6 +1499,10 @@ function docForm(m = "", d = "", sh = "", t = "") {
     <label>Document <select name="t">${DOC_TYPES.map(x => `<option ${x === (t || "Checklist") ? "selected" : ""}>${x}</option>`).join("")}</select></label>
     <label>Date <input type="date" name="d" value="${d}" max="${today()}"></label>
     <label>Shift <select name="sh"><option ${sh === "Day" ? "selected" : ""}>Day</option><option ${sh === "Night" ? "selected" : ""}>Night</option></select></label></div>
+    <fieldset style="margin-top:12px;border:1px solid var(--line,#333);border-radius:8px;padding:8px 10px"><legend style="font-size:13px">Job card, quotation or requisition: the times on the job card</legend>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px"><label>Start time <input type="time" name="js"></label><label>End time <input type="time" name="je"></label>
+      <label>It was <select name="jt"><option value="PM">Planned maintenance / service</option><option value="BD">Breakdown</option></select></label><label>Work done <input name="jn" placeholder="e.g. Daily service"></label></div>
+      <p class="muted" style="margin:6px 0 0">The job card is linked to the breakdown or maintenance logged for that machine at that time. If none was logged, it is logged from the job card.</p></fieldset>
     <label class="pick req" style="margin-top:12px;display:flex;flex-direction:column;gap:6px">Choose files <input type="file" name="f" multiple required></label>
     <button class="primary" style="width:100%;min-height:52px;margin-top:14px">Save documents</button></form>`;
 }
@@ -1486,6 +1526,7 @@ function askDup(old, file, sizeNew) {
     document.body.appendChild(d); }); }
 async function saveDocs(f) {
   const files = [...f.elements.f.files], m = f.elements.m.value, t = f.elements.t.value, d = f.elements.d.value, sh = f.elements.sh.value; if (!files.length) return;
+  const evLink = MDOCS.includes(t) && m && f.elements.js?.value ? await jcLink(m, d, f.elements.js.value, f.elements.je.value, f.elements.jt.value, f.elements.jn.value.trim()) : "";
   const btn = f.querySelector("button.primary"); btn.disabled = true; btn.textContent = "Saving…"; let n = 0;
   for (const file of files) { try { const photo = /^image\/(jpeg|png|webp|bmp)$/.test(file.type);
       if (!photo && file.size > 15 * 1024 * 1024) { toast(file.name + " is bigger than 15 MB."); continue; }
@@ -1496,7 +1537,7 @@ async function saveDocs(f) {
       if (old) { const a = await askDup(old, file, sizeNew); if (a === "skip") continue; if (a === "replace") replace = old; }
       const fid = uid(), parts = Math.max(1, Math.ceil(data.length / 700000));
       for (let i = 0; i < parts; i++) await fileSet(`${fid}_${i}`, data.slice(i * 700000, (i + 1) * 700000));
-      await put({ id: "doc_" + fid, kind: "doc", ym: d.slice(0, 7), date: d, shift: sh, machine: m, group: m ? groupOf(m) : "", type: t, name: data.startsWith("data:image/jpeg") && photo && !/\.jpe?g$/i.test(file.name) ? file.name.replace(/\.[^.]+$/, "") + ".jpg" : file.name, mime, fid, parts, size: sizeNew, ...(replace ? { replaces: replace.name } : {}) }, `${replace ? "Replaced document" : "Document"}: ${t} for ${m || "general"} (${fmt(d).slice(0, 5)} ${sh})`); n++; if (replace) await put({ ...replace, deleted: true }); }
+      await put({ id: "doc_" + fid, kind: "doc", ym: d.slice(0, 7), date: d, shift: sh, machine: m, group: m ? groupOf(m) : "", type: t, name: data.startsWith("data:image/jpeg") && photo && !/\.jpe?g$/i.test(file.name) ? file.name.replace(/\.[^.]+$/, "") + ".jpg" : file.name, mime, fid, parts, size: sizeNew, ...(evLink ? { ev: evLink } : {}), ...(replace ? { replaces: replace.name } : {}) }, `${replace ? "Replaced document" : "Document"}: ${t} for ${m || "general"} (${fmt(d).slice(0, 5)} ${sh})`); n++; if (replace) await put({ ...replace, deleted: true }); }
     catch (e) { console.warn(e); toast(file.name + " couldn't be read."); } }
   if (m && tab !== "files") openEv(docsPanel(m, d + "|" + sh), `${m} · documents`); else closeEv(); render(); toast(`${n} document${n === 1 ? "" : "s"} saved${navigator.onLine ? "" : " on this PC. They send when there is signal"}.`);
 }
@@ -1816,6 +1857,7 @@ async function changeH(ev) {
   if (ev.target.id === "mntFrom" || ev.target.id === "mntTo") { mntFrom = $("mntFrom").value; mntTo = $("mntTo").value; return; }
   if (ev.target.id === "fMach") { fMach = ev.target.value; render(); return; }
   if (ev.target.id === "fType") { fType = ev.target.value; render(); return; }
+  if (ev.target.dataset?.mntimp) { const fl = ev.target.files?.[0]; ev.target.value = ""; if (fl && me) { toast("Importing the pack…"); try { await importPack(fl); } catch (e) { console.warn(e); toast("The pack couldn't be imported."); } } return; }
   if (ev.target.dataset?.shdate) { const v = ev.target.value; if (!v || v > today()) return; if (sheetDirty && !confirm("This sheet has changes that are not saved. Leave without saving?")) return; sheetDirty = false; sheetSel = v; date = v; render(); return; }
   if (!me) return;
   const t = ev.target;
