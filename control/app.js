@@ -267,11 +267,12 @@ function render() {
   if (askMail && me && !me.admin) body = mailToView();
   else if (tab === "req") body = reqView();
   if (tab === "pre") body = preView(); if (tab === "mnt") body = maintView(); if (tab === "inv") body = invView(); if (tab === "export") body = exportView(); if (tab === "settings") body = settingsView();
-  const ws = app.querySelector(".xlsheet")?.scrollTop, wl = app.querySelector(".xlsheet")?.scrollLeft, py = scrollY, px = scrollX, XW = [...app.querySelectorAll(".xlwrap,.tbl")].map(e => [e.scrollLeft, e.scrollTop]);
+  const tabsX = app.querySelector(".xltabs")?.scrollLeft ?? null, ws = app.querySelector(".xlsheet")?.scrollTop, wl = app.querySelector(".xlsheet")?.scrollLeft, py = scrollY, px = scrollX, XW = [...app.querySelectorAll(".xlwrap,.tbl")].map(e => [e.scrollLeft, e.scrollTop]);
   const html = tabBar(tabs(), tab) + body; if (html === lastHtml && app.firstChild) return;   // nothing changed: leave the page as it is (no redraw, no flicker)
   lastHtml = html; app.innerHTML = html; afterRender(app);
   const w = app.querySelector(".xlsheet"); if (w && ws != null) { w.scrollTop = ws; w.scrollLeft = wl; }
   [...app.querySelectorAll(".xlwrap,.tbl")].forEach((e, i) => { if (XW[i]) { e.scrollLeft = XW[i][0]; e.scrollTop = XW[i][1]; } });
+  { const T = app.querySelector(".xltabs"); if (T) { if (tabsX != null) T.scrollLeft = tabsX; const on = T.querySelector(".xt.on"); if (on && (on.offsetLeft < T.scrollLeft || on.offsetLeft + on.offsetWidth > T.scrollLeft + T.clientWidth)) T.scrollLeft = on.offsetLeft - T.clientWidth / 2 + on.offsetWidth / 2; } }   // the day tabs stay where they were, and the picked day is always in view
   if (Math.abs(scrollY - py) > 2 || Math.abs(scrollX - px) > 2) scrollTo(px, py);   // the page stays where it was
 }
 let viewer = false;
@@ -550,6 +551,7 @@ const n2 = v => v == null ? "" : hm(v);
 function sheetTabs() {
   const m = (sheetSel && sheetSel !== "month" ? sheetSel : date).slice(0, 7), days = []; for (let x = m + "-01"; x <= monthEnd(m); x = addDays(x, 1)) days.push(x);
   return `<div class="xltabs"><button data-wbm="-1" aria-label="Month before">‹</button><b>${monthName(m)}</b><button data-wbm="1" aria-label="Next month" ${m >= today().slice(0, 7) ? "disabled" : ""}>›</button>
+    <label class="xtcal" title="Go to any date"><input type="date" data-shdate="1" value="${sheetSel && sheetSel !== "month" ? sheetSel : date}" max="${today()}"></label>
     <button class="xt ${sheetSel === "month" ? "on" : ""}" data-sh="month">Monthly Availability</button>${days.map(x => `<button class="xt ${sheetSel === x ? "on" : ""}" data-sh="${x}" ${x > today() ? "disabled" : ""}>${x.slice(8)} ${MONTHS[+x.slice(5, 7) - 1].slice(0, 3)}</button>`).join("")}</div>`;
 }
 let wbOpen = false;
@@ -1814,6 +1816,7 @@ async function changeH(ev) {
   if (ev.target.id === "mntFrom" || ev.target.id === "mntTo") { mntFrom = $("mntFrom").value; mntTo = $("mntTo").value; return; }
   if (ev.target.id === "fMach") { fMach = ev.target.value; render(); return; }
   if (ev.target.id === "fType") { fType = ev.target.value; render(); return; }
+  if (ev.target.dataset?.shdate) { const v = ev.target.value; if (!v || v > today()) return; if (sheetDirty && !confirm("This sheet has changes that are not saved. Leave without saving?")) return; sheetDirty = false; sheetSel = v; date = v; render(); return; }
   if (!me) return;
   const t = ev.target;
   if (t.dataset.cell !== undefined) { const [mc, h] = t.dataset.cell.split("|"); await setCell($("fDay").dataset.date, mc, +h, t.value); render(); app.querySelector(`select[data-cell="${CSS.escape(t.dataset.cell)}"]`)?.focus({ preventScroll: true }); return; }
