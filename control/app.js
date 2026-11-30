@@ -942,15 +942,20 @@ const PACK_30NOV = { pages: 50, key: "import_pack_2026-11-30", list: [
   [[49, 50], "TKRH015", "2026-11-30", "", "Job card", "08:55", "", "Daily service – replaced nail bush pin, tightened hammer pin bolts"]] };
 /* this once: the scanned pack of 30/11 goes into the app by itself (the pages ship with the app in pack30/), each on its breakdown or service */
 let packBusy = false;
-async function autoPack30() { const P = PACK_30NOV; if (packBusy || recs.some(r => r.id === P.key) || !navigator.onLine) return; packBusy = true;
-  try { const files = []; for (let i = 0; i < P.list.length; i++) { const r = await fetch(new URL(`../control/pack30/${String(i + 1).padStart(2, "0")}.pdf`, location.href), { cache: "no-store" }); if (!r.ok) return; files.push(await r.blob()); }
+const PACK_30NOV_B = { pages: 10, key: "import_pack_2026-11-30_b", dir: "pack30b", list: [
+  [[1], "TKRH015", "2026-11-30", "Day", "Job card", "08:10", "", "Breakdown – moil lock put back", "BD"], [[2, 3], "TKRH017", "2026-11-18", "", "Job card", "07:15", "07:39", "Daily service"],
+  [[4, 5], "TKRH021", "2026-11-18", "", "Job card", "06:35", "07:08", "Daily service"], [[6, 7], "TKRH020", "2026-11-18", "Day", "Job card", "", "", "Daily service"],
+  [[8, 9], "TKRH011", "2026-11-18", "", "Job card", "11:00", "11:30", "Daily service – greased, inspected oil levels"], [[10], "TKRH019", "2026-11-18", "", "Job card", "08:00", "12:00", "Weekly service – tightened hammer, greased"]] };
+async function autoPack30() { await autoPack(PACK_30NOV, "pack30"); await autoPack(PACK_30NOV_B, "pack30b"); }
+async function autoPack(P, dir) { if (packBusy || recs.some(r => r.id === P.key) || !navigator.onLine) return; packBusy = true;
+  try { const files = []; for (let i = 0; i < P.list.length; i++) { const r = await fetch(new URL(`../control/${dir}/${String(i + 1).padStart(2, "0")}.pdf`, location.href), { cache: "no-store" }); if (!r.ok) return; files.push(await r.blob()); }
     const keep = undo.slice(), AD = "Admin", before = R("ev").length; let n = 0;
-    for (let i = 0; i < P.list.length; i++) { const [, m, d, sh0, t, s, e, note] = P.list[i], sh = sh0 || shOf(toMs(`${d}T${s || "12:00"}`)), ev = t === "Job card" ? await jcLink(m, d, s, e, "PM", note, AD) : "";
+    for (let i = 0; i < P.list.length; i++) { const [, m, d, sh0, t, s, e, note, ty] = P.list[i], sh = sh0 || shOf(toMs(`${d}T${s || "12:00"}`)), ev = t === "Job card" ? await jcLink(m, d, s, e, ty || "PM", note, AD) : "";
       if (R("doc").some(x => x.pack === P.key && x.packNo === i + 1)) continue;
       const name = `${m} ${t.toLowerCase()} ${fmt(d).slice(0, 5).replace("/", "-")}${s ? " " + s.replace(":", "h") : " " + sh.toLowerCase()}.pdf`;
       n += await storeDocs([new File([files[i]], name, { type: "application/pdf" })], { m, t, d, sh, ev, by: AD });
       const doc = R("doc").filter(x => x.name === name && x.machine === m && x.date === d).sort((a, b) => (b.editedAt || 0) - (a.editedAt || 0))[0]; if (doc) await put({ ...doc, pack: P.key, packNo: i + 1 }, null, AD); }
-    await put({ id: P.key, kind: "seed", ym: "setup", at: Date.now(), date: today() }, `Scanned job cards and pre-use checklists 24–30 Nov put on the app by Admin: ${n} documents, each on its breakdown or service (${R("ev").length - before} stops logged from the job cards)`, AD);
+    await put({ id: P.key, kind: "seed", ym: "setup", at: Date.now(), date: today() }, `Scanned ${P === PACK_30NOV ? "job cards and pre-use checklists 24–30 Nov" : "job cards 18 and 30 Nov"} put on the app by Admin: ${n} documents, each on its breakdown or service (${R("ev").length - before} stops logged from the job cards)`, AD);
     undo = keep; await metaSet("undo", undo).catch(() => {}); bump(); render(); }
   finally { packBusy = false; } }
 async function importPack(file) { const P = PACK_30NOV;
