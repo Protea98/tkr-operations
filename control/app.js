@@ -33,7 +33,7 @@ function toast(m) { const t = $("toast"); t.textContent = m; t.hidden = false; c
 
 /* ---------- what the control room tracks (from the November control room workbook) ---------- */
 const TYPES = { BD: "Breakdown", SB: "Refuelling", PM: "Planned maintenance", NU: "Not in use" };
-const DEFAULT_FLEET = [["Drill rigs", ["TDR013", "TDR014", "TDR015"]], ["Rockbreakers", ["TKRH011", "TKRH015", "TKRH017", "TKRH019", "TKRH020"]],
+const DEFAULT_FLEET = [["Drill rigs", ["TDR013", "TDR014", "TDR015"]], ["Rockbreakers", ["TKRH011", "TKRH015", "TKRH017", "TKRH019", "TKRH020", "TKRH021"]],
   ["Buses", ["TKR020", "TKR021", "TKR023", "TKR024", "TKR025", "TKR026"]], ["Lowbed", ["TKR06"]], ["Water bowser", ["TKR09"]], ["Bakkies", ["LDV011", "LDV012"]]];
 const CHECK = [["Collect data", ["PTO", "Inspection reports", "SOP", "T Connect attendance", "Risk assessment", "Capture", "Pit licence expiring"]], ["Documents", ["Job cards", "Checklists", "Fleet reports", "Trip summary"]],
   ["Systems", ["Cartrack", "On / Off", "Planned maintenance"]], ["Cartrack", ["Predictive failures", "Mechanical inspections", "Operator behaviour", "Fuel consumption management system", "Geofences"]]];
@@ -118,7 +118,10 @@ async function put(r, log, asBy) {
   const i = recs.findIndex(x => x.id === rec.id); if (i >= 0) recs[i] = rec; else recs.push(rec); if (L) recs.push(L); bump();
   syncSoon(); return rec;
 }
-const fleet = () => { const f = R("fleet").sort((a, b) => b.editedAt - a.editedAt)[0]; return f?.groups || DEFAULT_FLEET; };
+const fleet = () => { const k = "fleet|"; if (lkMemo.has(k)) return lkMemo.get(k); const f = R("fleet").sort((a, b) => b.editedAt - a.editedAt)[0], G = (f?.groups || DEFAULT_FLEET).map(([g, L]) => [g, [...L]]);
+  const gone = new Set(R("log").filter(l => /^Removed machine /.test(l.what || "")).map(l => l.what.slice(16).trim()));   // a machine the admin removed stays removed
+  for (const [g, L] of DEFAULT_FLEET) for (const m of L) if (!gone.has(m) && !G.some(([, X]) => X.includes(m))) { const t = G.find(([x]) => x === g); if (t) t[1].push(m); else G.push([g, [m]]); }   // every TKR machine always shows, even if this PC's machine list is behind
+  lkMemo.set(k, G); return G; };
 const groupOf = m => (fleet().find(([, L]) => L.includes(m)) || ["Other"])[0];
 
 /* ---------- hours: events overlapping a time window ---------- */
