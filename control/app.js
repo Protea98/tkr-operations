@@ -1684,7 +1684,11 @@ async function viewDoc(id) {
     if (!p) { if (!navigator.onLine) { toast("This document is on another PC. Open it when there is signal."); return; }
       try { await fire(); const x = await fb.getDoc(fb.doc(fb.db, "ctrl", `file_${r.fid}_${i}`)); p = x.exists() ? x.data().data : ""; if (p) await fileSet(`${r.fid}_${i}`, p); } catch (e) { console.warn(e); } }
     if (!p) { toast("This document hasn't reached the TKR app yet."); return; } parts.push(p); }
-  const blob = await (await fetch(parts.join(""))).blob(), url = URL.createObjectURL(blob), w = window.open(url, "_blank"); if (!w) location.href = url;
+  const blob = await (await fetch(parts.join(""))).blob(), url = URL.createObjectURL(blob), img = /^image\//.test(blob.type), name = docName(r);
+  /* shown inside the app with one Download button that saves it under its own name (TKRH020_2026-11-26_Day_Job_card_….pdf) in Downloads.
+     Before, it opened in a browser tab, where saving gave it a random name like 3f2a…pdf, so it couldn't be found */
+  openEv(`<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="primary" data-docsave="${esc(r.id)}">⬇ Download</button><span class="muted" style="align-self:center;word-break:break-all">Saves to your Downloads as <b>${esc(name)}</b></span></div>
+    ${img ? `<img src="${url}" alt="" style="max-width:100%;height:auto;border-radius:6px">` : `<iframe src="${url}#toolbar=0" title="${esc(name)}" style="width:100%;height:75vh;border:0;border-radius:6px;background:#fff"></iframe>`}`, esc(r.type || "Document") + " · " + esc(r.machine || ""));
 }
 
 /* ---------- events ---------- */
@@ -1764,6 +1768,7 @@ async function clickH(ev) {
   if (b.dataset.dshift) { const [m, d, sh] = b.dataset.dshift.split("|"); openEv(docsPanel(m, d + "|" + sh), `${m} · documents`); return; }
   if (b.dataset.dview) { await viewDoc(b.dataset.dview); return; }
   if (b.dataset.ddl) { await downloadDoc(b.dataset.ddl); return; }
+  if (b.dataset.docsave) { await downloadDoc(b.dataset.docsave); return; }
   if (b.dataset.dmerge) { b.disabled = true; toast("Making one PDF…"); try { await docsPdf(b.dataset.dmerge.split(","), b.dataset.dname || "TKR documents"); } catch (e) { console.warn(e); toast("The PDF couldn't be made."); } b.disabled = false; return; }
   if (b.dataset.fsub) { fSub = b.dataset.fsub; fPick = ""; render(); return; }
   if (b.dataset.fpick !== undefined) { fPick = fPick === b.dataset.fpick ? "" : b.dataset.fpick; render(); return; }
