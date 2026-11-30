@@ -799,6 +799,7 @@ function preForm(mc, id, d1, s1) { const { d: d0, sh: s0 } = shiftNow(), p = id 
     const opts = yn ? [["", yn === "no" ? "No" : "Yes"], ["NG", yn === "no" ? "Yes" : "No"]] : [["", "GO"], ["NG", "NO GO"], ["GB", "GO BUT"]];
     return `<div class="prow c${c}"><span>${esc(l)}</span><span class="pseg">${opts.map(([o, t]) => `<label class="${o === "NG" ? "ng" : o === "GB" ? "gb" : "go"}"><input type="radio" name="${nm}" value="${o}" ${v === o ? "checked" : ""}><b>${t}</b></label>`).join("")}</span></div>`; };
   return `<form id="fPre" class="form" data-id="${esc(id || "")}">
+    ${id ? "" : `<label>Document <select data-preswitch="1">${DOC_TYPES.map(t => `<option ${t === "Checklist" ? "selected" : ""}>${t}</option>`).join("")}</select></label><small class="muted" style="margin-top:-6px">For a job card, quotation or requisition, pick it here.</small>`}
     <label>Photo of the checklist <input type="file" name="ph" accept="image/*" capture="environment"></label>${p?.doc ? `<small class="muted">A photo is saved. Choose a new one only to replace it.</small>` : ""}
     <div class="grid2"><label>Date <input type="date" name="d" value="${d}" max="${today()}" required></label><label>Shift <select name="sh">${["Day", "Night"].map(x => `<option ${x === sh ? "selected" : ""}>${x}</option>`).join("")}</select></label>
     <label>Equipment no. <select name="m" required>${preRB().map(x => `<option ${x === (p?.machine || mc) ? "selected" : ""}>${x}</option>`).join("")}</select></label><label>Checklist no. <input name="no" value="${esc(p?.no || "")}" inputmode="numeric" placeholder="e.g. 62695"></label>
@@ -1917,6 +1918,7 @@ async function changeH(ev) {
   if (ev.target.id === "mntFrom" || ev.target.id === "mntTo") { mntFrom = $("mntFrom").value; mntTo = $("mntTo").value; return; }
   if (ev.target.id === "fMach") { fMach = ev.target.value; render(); return; }
   if (ev.target.id === "fType") { fType = ev.target.value; render(); return; }
+  if (ev.target.dataset?.preswitch) { const f = ev.target.form, t = ev.target.value; if (t !== "Checklist") openEv(docForm(f.elements.eq?.value || f.elements.m?.value || "", f.elements.d.value, f.elements.sh.value, t), "Upload documents"); return; }
   if (ev.target.dataset?.mntimp) { const fl = ev.target.files?.[0]; ev.target.value = ""; if (fl && me) { toast("Importing the pack…"); try { await importPack(fl); } catch (e) { console.warn(e); toast("The pack couldn't be imported."); } } return; }
   if (ev.target.dataset?.shdate) { const v = ev.target.value; if (!v || v > today()) return; if (sheetDirty && !confirm("This sheet has changes that are not saved. Leave without saving?")) return; sheetDirty = false; sheetSel = v; date = v; render(); return; }
   if (!me) return;
