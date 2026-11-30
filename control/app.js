@@ -846,11 +846,11 @@ function svcForm(mc) { const L = lastSvc(mc), { d, sh } = shiftNow(), m = meterO
 /* ---------- Maintenance: every breakdown and planned maintenance with its job card, quotation and requisition ---------- */
 const MDOCS = ["Job card", "Quotation", "Requisition"];
 let mntDay = null, mntFrom = null, mntTo = null;
-async function storeDocs(files, { m, t, d, sh, ev }) { let n = 0;
+async function storeDocs(files, { m, t, d, sh, ev, by }) { let n = 0;
   for (const file of files) { try { const photo = /^image\/(jpeg|png|webp|bmp)$/.test(file.type); if (!photo && file.size > 15 * 1024 * 1024) { toast(file.name + " is bigger than 15 MB."); continue; }
       let data = photo ? await shrinkImg(file).catch(() => "") : ""; const mime = data ? "image/jpeg" : (file.type || mimeOf(file.name)); if (!data) data = await dataUrlOf(new Blob([file], { type: mime }));
       const fid = uid(), parts = Math.max(1, Math.ceil(data.length / 700000)); for (let i = 0; i < parts; i++) await fileSet(`${fid}_${i}`, data.slice(i * 700000, (i + 1) * 700000));
-      await put({ id: "doc_" + fid, kind: "doc", ym: d.slice(0, 7), date: d, shift: sh, machine: m, group: groupOf(m), type: t, name: data.startsWith("data:image/jpeg") && photo && !/\.jpe?g$/i.test(file.name) ? file.name.replace(/\.[^.]+$/, "") + ".jpg" : file.name, mime, fid, parts, size: Math.round(data.length * 0.75), ...(ev ? { ev } : {}) }, `${t} uploaded for ${m} (${fmt(d).slice(0, 5)} ${sh})`); n++; }
+      await put({ id: "doc_" + fid, kind: "doc", ym: d.slice(0, 7), date: d, shift: sh, machine: m, group: groupOf(m), type: t, name: data.startsWith("data:image/jpeg") && photo && !/\.jpe?g$/i.test(file.name) ? file.name.replace(/\.[^.]+$/, "") + ".jpg" : file.name, mime, fid, parts, size: Math.round(data.length * 0.75), ...(ev ? { ev } : {}) }, `${t} uploaded for ${m} (${fmt(d).slice(0, 5)} ${sh})`, by); n++; }
     catch (e) { console.warn(e); toast(file.name + " couldn't be read."); } }
   return n; }
 const shOf = ms => { const h = new Date(ms).getHours(); return h >= 6 && h < 18 ? "Day" : "Night"; };
@@ -914,6 +914,19 @@ const PACK_30NOV = { pages: 50, key: "import_pack_2026-11-30", list: [
   [[41, 42], "TKRH019", "2026-11-26", "", "Job card", "10:00", "10:30", "Daily service – replaced centre bolts"], [[43, 44], "TKRH020", "2026-11-26", "", "Job card", "06:52", "07:00", "Daily service"],
   [[45, 46], "TKRH021", "2026-11-26", "", "Job card", "11:00", "11:50", "Daily service"], [[47, 48], "TKRH011", "2026-11-26", "", "Job card", "09:10", "09:50", "Daily service – replaced worn out bolts"],
   [[49, 50], "TKRH015", "2026-11-30", "", "Job card", "08:55", "", "Daily service – replaced nail bush pin, tightened hammer pin bolts"]] };
+/* this once: the scanned pack of 30/11 goes into the app by itself (the pages ship with the app in pack30/), each on its breakdown or service */
+let packBusy = false;
+async function autoPack30() { const P = PACK_30NOV; if (packBusy || recs.some(r => r.id === P.key) || !navigator.onLine) return; packBusy = true;
+  try { const files = []; for (let i = 0; i < P.list.length; i++) { const r = await fetch(new URL(`../control/pack30/${String(i + 1).padStart(2, "0")}.pdf`, location.href), { cache: "no-store" }); if (!r.ok) return; files.push(await r.blob()); }
+    const keep = undo.slice(), AD = "Admin", before = R("ev").length; let n = 0;
+    for (let i = 0; i < P.list.length; i++) { const [, m, d, sh0, t, s, e, note] = P.list[i], sh = sh0 || shOf(toMs(`${d}T${s || "12:00"}`)), ev = t === "Job card" ? await jcLink(m, d, s, e, "PM", note, AD) : "";
+      if (R("doc").some(x => x.pack === P.key && x.packNo === i + 1)) continue;
+      const name = `${m} ${t.toLowerCase()} ${fmt(d).slice(0, 5).replace("/", "-")}${s ? " " + s.replace(":", "h") : " " + sh.toLowerCase()}.pdf`;
+      n += await storeDocs([new File([files[i]], name, { type: "application/pdf" })], { m, t, d, sh, ev, by: AD });
+      const doc = R("doc").filter(x => x.name === name && x.machine === m && x.date === d).sort((a, b) => (b.editedAt || 0) - (a.editedAt || 0))[0]; if (doc) await put({ ...doc, pack: P.key, packNo: i + 1 }, null, AD); }
+    await put({ id: P.key, kind: "seed", ym: "setup", at: Date.now(), date: today() }, `Scanned job cards and pre-use checklists 24–30 Nov put on the app by Admin: ${n} documents, each on its breakdown or service (${R("ev").length - before} stops logged from the job cards)`, AD);
+    undo = keep; await metaSet("undo", undo).catch(() => {}); bump(); render(); }
+  finally { packBusy = false; } }
 async function importPack(file) { const P = PACK_30NOV;
   if (recs.some(r => r.id === P.key)) { toast("This pack was already imported."); return; }
   await new Promise((res, rej) => { if (window.PDFLib) return res(); const sc = document.createElement("script"); sc.src = "../lib/pdf-lib.min.js"; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
@@ -1928,7 +1941,7 @@ async function syncNow(manual) {
     const snap = full ? await getDocs(query(collection(db, "ctrl"), where("ym", "in", yms))) : { docs: [] }; if (full) sync.fullAt = Date.now();
     let n = 0; for (const d of snap.docs) { const r = d.data(), have = recs.find(x => x.id === r.id);
       if (!have || (r.editedAt || 0) > (have.editedAt || 0)) { const nr = { ...r, synced: r.editedAt }; await tx("readwrite", t => t.objectStore("rec").put(nr)); n++; } }
-    const changed = n || sentN || manual; if (changed) { recs = await all(); bump(); } sync.changed = changed; dutyCheck(); await approvePhumi().catch(() => {}); if (me) { await backfillRigs(); await busUpdate(); await seedFleetReports(); await clearAhead(); await purgeFuture(); await undoDay21(); await restoreDay21(); await busesDown21(); await joinRuns(); await cof22(); await seedChats2().catch(e => console.warn(e)); await fixDown26().catch(e => console.warn(e)); await drillsZero().catch(e => console.warn(e)); await seedReports3().catch(e => console.warn(e)); await seedAreas().catch(e => console.warn(e)); await meterFix26().catch(e => console.warn(e)); await fixNight27().catch(e => console.warn(e)); await jcStops30().catch(e => console.warn(e)); await seedSvc().catch(e => console.warn(e)); await healCells(); await fixNames().catch(e => console.warn(e)); await keepAchieved(); } sync.bad = bad; if (!bad) { sync.last = Date.now(); await metaSet("syncLast", sync.last); } liveWatch(yms); sync.msg = `Sent and checked ${new Date(Date.now()).toTimeString().slice(0, 5)}${n ? ` · ${n} changes from other devices` : ""}.`;
+    const changed = n || sentN || manual; if (changed) { recs = await all(); bump(); } sync.changed = changed; dutyCheck(); await approvePhumi().catch(() => {}); if (me) { await backfillRigs(); await busUpdate(); await seedFleetReports(); await clearAhead(); await purgeFuture(); await undoDay21(); await restoreDay21(); await busesDown21(); await joinRuns(); await cof22(); await seedChats2().catch(e => console.warn(e)); await fixDown26().catch(e => console.warn(e)); await drillsZero().catch(e => console.warn(e)); await seedReports3().catch(e => console.warn(e)); await seedAreas().catch(e => console.warn(e)); await meterFix26().catch(e => console.warn(e)); await fixNight27().catch(e => console.warn(e)); await jcStops30().catch(e => console.warn(e)); autoPack30().catch(e => console.warn(e)); await seedSvc().catch(e => console.warn(e)); await healCells(); await fixNames().catch(e => console.warn(e)); await keepAchieved(); } sync.bad = bad; if (!bad) { sync.last = Date.now(); await metaSet("syncLast", sync.last); } liveWatch(yms); sync.msg = `Sent and checked ${new Date(Date.now()).toTimeString().slice(0, 5)}${n ? ` · ${n} changes from other devices` : ""}.`;
     if (manual) toast("The TKR app is up to date.");
   } catch (e) { console.warn(e); sync.msg = e?.code === "permission-denied" ? "The TKR app's Firebase rules don't allow the Control Room yet (Muneer publishes them once)." : "Couldn't reach the TKR app. It tries again by itself."; if (manual) toast(sync.msg); }
   sync.busy = false; if (sync.changed === 0 || sync.changed === false) { sync.changed = null; return; } sync.changed = null; if (canRedraw()) render(); else { clearTimeout(liveT); liveT = setTimeout(function again() { if (canRedraw()) render(); else liveT = setTimeout(again, 3000); }, 3000); }
