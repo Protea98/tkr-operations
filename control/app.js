@@ -118,11 +118,14 @@ async function put(r, log, asBy) {
   const i = recs.findIndex(x => x.id === rec.id); if (i >= 0) recs[i] = rec; else recs.push(rec); if (L) recs.push(L); bump();
   syncSoon(); return rec;
 }
-const fleet = () => { const k = "fleet|"; if (lkMemo.has(k)) return lkMemo.get(k); const f = R("fleet").sort((a, b) => b.editedAt - a.editedAt)[0], G = (f?.groups || DEFAULT_FLEET).map(([g, L]) => [g, [...L]]);
+/* decommissioned machines: on the system up to the day before, off it from this date (their November history stays in the reports) */
+const RETIRED = { TDR013: "2026-12-01", TDR015: "2026-12-01" };
+const fleet = (onDay = today()) => { const k = "fleet|" + onDay; if (lkMemo.has(k)) return lkMemo.get(k); const G0 = fleetAll().map(([g, L]) => [g, L.filter(m => !RETIRED[m] || onDay < RETIRED[m])]).filter(([, L]) => L.length); lkMemo.set(k, G0); return G0; };
+const fleetAll = () => { const k = "fleet|all"; if (lkMemo.has(k)) return lkMemo.get(k); const f = R("fleet").sort((a, b) => b.editedAt - a.editedAt)[0], G = (f?.groups || DEFAULT_FLEET).map(([g, L]) => [g, [...L]]);
   const gone = new Set(R("log").filter(l => /^Removed machine /.test(l.what || "")).map(l => l.what.slice(16).trim()));   // a machine the admin removed stays removed
   for (const [g, L] of DEFAULT_FLEET) for (const m of L) if (!gone.has(m) && !G.some(([, X]) => X.includes(m))) { const t = G.find(([x]) => x === g); if (t) t[1].push(m); else G.push([g, [m]]); }   // every TKR machine always shows, even if this PC's machine list is behind
   lkMemo.set(k, G); return G; };
-const groupOf = m => (fleet().find(([, L]) => L.includes(m)) || ["Other"])[0];
+const groupOf = m => (fleetAll().find(([, L]) => L.includes(m)) || ["Other"])[0];
 
 /* ---------- hours: events overlapping a time window ---------- */
 const evs = () => R("ev");
@@ -398,7 +401,7 @@ function checklist(d) {
       <td class="muted" style="white-space:nowrap">${c.editedAt ? `${new Date(c.editedAt).toTimeString().slice(0, 5)} ${esc(c.by)}` : ""}</td><td>${lockedV(c, "comment") ? `<input class="lk" readonly data-lockf="${esc(c.id)}|comment" value="${esc(c.comment)}" style="min-width:160px">` : `<input data-chkc="${esc(d)}|${esc(it)}" value="${esc(c.comment || "")}" placeholder="…" style="min-width:160px">`}</td></tr>`; })).join("")}</tbody></table></div>`;
 }
 function availView() {
-  const F = fleet(), d = date, rowsFor = L => L.map(m => [m, daySum(m, d)]);
+  const F = fleet(date), d = date, rowsFor = L => L.map(m => [m, daySum(m, d)]);
   const pc = v => v == null ? "–" : Math.round(v * 100) + "%";
   return pageHead("Machine availability", fmt(d), dow(d), "", "From the logged times: a day runs 06:00 to 06:00. Refuelling and standby count as operating; not in use is left out.")
     + `<div class="mhead">${dateBar()}</div>`
@@ -455,7 +458,7 @@ function mtrSlots(from, to) { const S = new Map();
   return S; }
 function dsData(from, to) { const k = `ds|${from}|${to}`; if (lkMemo.has(k)) return lkMemo.get(k); const v = dsData0(from, to); lkMemo.set(k, v); return v; }
 function dsData0(from, to) {
-  const a = toMs(from + "T06:00"), b = Math.min(toMs(addDays(to, 1) + "T06:00"), Date.now()), ALL = fleet().flatMap(([, L]) => L);
+  const a = toMs(from + "T06:00"), b = Math.min(toMs(addDays(to, 1) + "T06:00"), Date.now()), ALL = fleet(from).flatMap(([, L]) => L);
   const days = []; for (let x = from; x <= to && x <= today(); x = addDays(x, 1)) days.push(x);
   const per = ALL.map(mc => { const t = days.reduce((o, x) => { const z = daySum(mc, x); if (z) for (const k of ["avail", "BD", "PM", "down"]) o[k] += z[k]; return o; }, { avail: 0, BD: 0, PM: 0, down: 0 });
     const E = evs().filter(e => e.machine === mc && (e.type === "BD" || e.type === "PM") && toMs(e.start) < b && evEnd(e) > a);
@@ -507,7 +510,7 @@ function delaySummary(m) {
 function monthGrid(m) {
   const days = []; for (let x = m + "-01"; x <= monthEnd(m); x = addDays(x, 1)) days.push(x);
   return `<div class="card grid30" style="padding:0"><table><thead><tr><th>Machine</th>${days.map(x => `<th>${+x.slice(8)}</th>`).join("")}<th>Avail h</th><th>BD h</th><th>PM h</th><th>SB h</th><th>Avail %</th></tr></thead><tbody>
-    ${fleet().map(([g, L]) => `<tr><td colspan="${days.length + 6}" style="color:var(--gold);font-weight:700">${esc(g)}</td></tr>` + L.map(mc => { const S = days.map(x => daySum(mc, x)), t = S.reduce((a, s) => { if (s) for (const k of ["avail", "BD", "PM", "SB", "down"]) a[k] += s[k]; return a; }, { avail: 0, BD: 0, PM: 0, SB: 0, down: 0 });
+    ${fleet(m + "-01").map(([g, L]) => `<tr><td colspan="${days.length + 6}" style="color:var(--gold);font-weight:700">${esc(g)}</td></tr>` + L.map(mc => { const S = days.map(x => daySum(mc, x)), t = S.reduce((a, s) => { if (s) for (const k of ["avail", "BD", "PM", "SB", "down"]) a[k] += s[k]; return a; }, { avail: 0, BD: 0, PM: 0, SB: 0, down: 0 });
       return `<tr><td><b>${esc(mc)}</b></td>${S.map(s => `<td class="${s && s.BD ? "hot" : ""}">${s ? hm(s.avail) : ""}</td>`).join("")}<td>${h2(t.avail)}</td><td>${h2(t.BD)}</td><td>${h2(t.PM)}</td><td>${h2(t.SB)}</td><td><b>${t.avail + t.down ? Math.round(t.avail / (t.avail + t.down) * 100) + "%" : "–"}</b></td></tr>`; }).join("")).join("")}</tbody></table></div>`;
 }
 function docsView() {
@@ -1031,7 +1034,7 @@ function shiftTable(d, sh) {
   const [a, b] = shiftWin(d, sh), now = Date.now(), fut = a > now, H = HRS(sh);
   const tot = () => ({ avail: 0, BD: 0, PM: 0, down: 0 }), shT = tot(); let body = "";
   const opt = v => ["", "OP", "BD", "PM"].map(o => `<option value="${o}" ${o === v ? "selected" : ""}>${o === "SB" ? "RF" : o}</option>`).join("");
-  for (const [g, L0] of fleet()) { const L = L0.filter(mc => d >= firstDay(mc)); if (!L.length) continue; const gt = tot(), opCount = H.map(() => 0);   // a machine shows from the first day anything was captured for it, so empty rows don't look like missing days
+  for (const [g, L0] of fleet(d)) { const L = L0.filter(mc => d >= firstDay(mc)); if (!L.length) continue; const gt = tot(), opCount = H.map(() => 0);   // a machine shows from the first day anything was captured for it, so empty rows don't look like missing days
     L.forEach((mc, i) => { const hr = recs.find(r => r.id === `hr_${d}_${mc}` && !r.deleted), C = cellsOf(d, mc), E = downEvs(mc).filter(e => toMs(e.start) < b && evEnd(e) > a).sort((x, y) => toMs(x.start) - toMs(y.start)), s = shiftSum(mc, d, sh);
       const reason = [...new Set([...E.map(e => e.reason), hr?.notes?.[sh]].filter(Boolean))].join("; ");
       const cells = H.map((h, k) => { const v = cellVal(d, mc, h, C); if (v === "OP") opCount[k]++;
@@ -1983,7 +1986,7 @@ async function syncNow(manual) {
     const snap = full ? await getDocs(query(collection(db, "ctrl"), where("ym", "in", yms))) : { docs: [] }; if (full) sync.fullAt = Date.now();
     let n = 0; for (const d of snap.docs) { const r = d.data(), have = recs.find(x => x.id === r.id);
       if (!have || (r.editedAt || 0) > (have.editedAt || 0)) { const nr = { ...r, synced: r.editedAt }; await tx("readwrite", t => t.objectStore("rec").put(nr)); n++; } }
-    const changed = n || sentN || manual; if (changed) { recs = await all(); bump(); } sync.changed = changed; dutyCheck(); await approvePhumi().catch(() => {}); if (me) { const W = e => console.warn(e); await backfillRigs().catch(W); await busUpdate().catch(W); await seedFleetReports().catch(W); await clearAhead().catch(W); await purgeFuture().catch(W); await undoDay21().catch(W); await restoreDay21().catch(W); await busesDown21().catch(W); await joinRuns().catch(W); await cof22().catch(W); await seedChats2().catch(e => console.warn(e)); await fixDown26().catch(e => console.warn(e)); await drillsZero().catch(e => console.warn(e)); await seedReports3().catch(e => console.warn(e)); await seedAreas().catch(e => console.warn(e)); await meterFix26().catch(e => console.warn(e)); await fixNight27().catch(e => console.warn(e)); await jcStops30().catch(e => console.warn(e)); autoPack30().catch(e => console.warn(e)).then(() => fix21()).catch(e => console.warn(e)); await seedSvc().catch(e => console.warn(e)); await healCells(); await fixNames().catch(e => console.warn(e)); await keepAchieved(); } sync.bad = bad; if (!bad) { sync.last = Date.now(); await metaSet("syncLast", sync.last); } liveWatch(yms); sync.msg = `Sent and checked ${new Date(Date.now()).toTimeString().slice(0, 5)}${n ? ` · ${n} changes from other devices` : ""}.`;
+    const changed = n || sentN || manual; if (changed) { recs = await all(); bump(); } sync.changed = changed; dutyCheck(); await approvePhumi().catch(() => {}); if (me) { const W = e => console.warn(e); await backfillRigs().catch(W); await busUpdate().catch(W); await seedFleetReports().catch(W); await clearAhead().catch(W); await purgeFuture().catch(W); await undoDay21().catch(W); await restoreDay21().catch(W); await busesDown21().catch(W); await joinRuns().catch(W); await cof22().catch(W); await seedChats2().catch(e => console.warn(e)); await fixDown26().catch(e => console.warn(e)); await drillsZero().catch(e => console.warn(e)); await seedReports3().catch(e => console.warn(e)); await seedAreas().catch(e => console.warn(e)); await meterFix26().catch(e => console.warn(e)); await fixNight27().catch(e => console.warn(e)); await jcStops30().catch(e => console.warn(e)); await retire30().catch(e => console.warn(e)); autoPack30().catch(e => console.warn(e)).then(() => fix21()).catch(e => console.warn(e)); await seedSvc().catch(e => console.warn(e)); await healCells(); await fixNames().catch(e => console.warn(e)); await keepAchieved(); } sync.bad = bad; if (!bad) { sync.last = Date.now(); await metaSet("syncLast", sync.last); } liveWatch(yms); sync.msg = `Sent and checked ${new Date(Date.now()).toTimeString().slice(0, 5)}${n ? ` · ${n} changes from other devices` : ""}.`;
     if (manual) toast("The TKR app is up to date.");
   } catch (e) { console.warn(e); sync.msg = e?.code === "permission-denied" ? "The TKR app's Firebase rules don't allow the Control Room yet (Muneer publishes them once)." : "Couldn't reach the TKR app. It tries again by itself."; if (manual) toast(sync.msg); }
   sync.busy = false; if (sync.changed === 0 || sync.changed === false) { sync.changed = null; return; } sync.changed = null; if (canRedraw()) render(); else { clearTimeout(liveT); liveT = setTimeout(function again() { if (canRedraw()) render(); else liveT = setTimeout(again, 3000); }, 3000); }
@@ -2055,6 +2058,12 @@ async function fixNight27() { const KEY = "seed_fix_night_2026-11-27"; if (recs.
     done.push(`${nw.machine} (since ${fmt(ymd(new Date(toMs(old.start)))).slice(0, 5)} ${hhmm(old.start)})`); }
   if (!done.length) { if (Date.now() < toMs("2026-11-28T12:00")) return; }   // nothing on this device yet: try again at the next sync
   await put({ id: KEY, kind: "seed", ym: "setup", at: Date.now(), date: today() }, `27/11 night shift by Admin: breakdowns restarted at 18:3x joined back to when they started: ${done.join(", ") || "none"}`, AD);
+  undo = keep; await metaSet("undo", undo).catch(() => {}); bump(); render(); }
+/* TDR013 and TDR015 decommissioned 30/11/2026 (Tharisa decommission forms): their open breakdowns close at the end of 30/11 */
+async function retire30() { const KEY = "seed_retire_tdr013_tdr015_2026-11-30"; if (recs.some(r => r.id === KEY)) return;
+  const keep = undo.slice(), AD = "Admin", end = "2026-12-01T06:00";
+  for (const m of Object.keys(RETIRED)) for (const e of downEvs(m).filter(e => !e.end || toMs(e.end) > toMs(end))) if (toMs(e.start) < toMs(end)) await put({ ...e, end, endBy: AD }, null, AD); else await put({ ...e, deleted: true }, null, AD);
+  await put({ id: KEY, kind: "seed", ym: "setup", at: Date.now(), date: today() }, "TDR013 and TDR015 decommissioned on 30/11/2026 – taken off the system from 01/12 by Admin (November stays in the reports)", AD);
   undo = keep; await metaSet("undo", undo).catch(() => {}); bump(); render(); }
 async function meterFix26() { const KEY = "seed_meter_fix_2026-11-26"; if (recs.some(r => r.id === KEY)) return;
   const keep = undo.slice(), AD = "Admin", FIX = [["2026-11-07","Night","TKRH015",7066,7072],["2026-11-07","Night","TKRH017",13138,13145],["2026-11-07","Night","TKRH020",10644,10650],["2026-11-08","Night","TKRH020",10656,10662],["2026-11-12","Night","TKRH019",4458,4467],["2026-11-16","Night","TKRH021",985,994]]; let n = 0;
@@ -2328,7 +2337,7 @@ async function exportBdReport(from, to) {
     D.slice(0, 14).forEach(([l, v], k) => { const y = 100 + k * 40; g.fillStyle = COL[k % COL.length]; g.fillRect(640, y, 24, 24); g.fillStyle = "#222"; g.font = "20px Arial"; let t = `${l} – ${hmT(v)} (${Math.round(v / tot * 100)}%)`; while (g.measureText(t).width > 380 && t.length > 4) t = t.slice(0, -2); g.fillText(t, 674, y + 20); });
     return cv.toDataURL("image/png").split(",")[1]; };
   const days = []; for (let x = from; x <= to && x <= today(); x = addDays(x, 1)) days.push(x);
-  const M = fleet().flatMap(([g, L]) => L.map(mc => ({ g, mc }))), per = {}, lines = [], reasons = new Map();
+  const M = fleet(from).flatMap(([g, L]) => L.map(mc => ({ g, mc }))), per = {}, lines = [], reasons = new Map();
   const hmT = h => { const t = Math.round(h * 60); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
   for (const { mc } of M) per[mc] = { avail: 0, BD: 0, PM: 0, down: 0 };
   for (const d of days) for (const sh of ["Day", "Night"]) { const [a0, b0] = shiftWin(d, sh); if (a0 > now) continue;
@@ -2347,7 +2356,7 @@ async function exportBdReport(from, to) {
   top(ws, 10, `AVAILABILITY AND BREAKDOWN REPORT – ${period}`, `Day shift 06:00–18:00 and night shift 18:00–06:00 · downloaded ${fmt(today())} ${tOf(now)}`); let r = 7;
   r = band(ws, r, 10, "Availability per machine");
   r = head(ws, r, ["Group", "Machine", "Available (h:mm)", "Breakdown (h:mm)", "Planned maint. (h:mm)", "Down (h:mm)", "Availability", "Share of all down time", "Hours to next maintenance", "Down from – to"]); let k = 0;
-  for (const [g, L] of fleet()) { if (!L.length) continue; const T = { avail: 0, BD: 0, PM: 0, down: 0 };
+  for (const [g, L] of fleet(from)) { if (!L.length) continue; const T = { avail: 0, BD: 0, PM: 0, down: 0 };
     L.forEach((mc, i) => { const P = per[mc]; for (const x in T) T[x] += P[x]; const tot = P.avail + P.down;
       r = row(ws, r, tot ? [i ? "" : g, mc, P.avail, P.BD, P.PM, P.down, P.avail / tot, allDown ? P.down / allDown : "–", pmText(mc, to), timesOf(mc)] : [i ? "" : g, mc, "–", "–", "–", "–", "–", "–", pmText(mc, to), ""], { k: k++, pct: [6, 7], red: [3], left: [9], h: Math.max(18, Math.ceil(timesOf(mc).length / 42) * 13 + 6) }); });   // a machine with no boxes filled shows hyphens, not 0:00
     const tot = T.avail + T.down; r = row(ws, r, [g + " total", "", T.avail, T.BD, T.PM, T.down, tot ? T.avail / tot : "–", allDown ? T.down / allDown : "–", "", ""], { bold: true, fill: "FFFFF2CC", pct: [6, 7] }); }
@@ -2393,7 +2402,7 @@ async function exportBdReport(from, to) {
         if (x.mc.size > 1) { r = row(ws, r, ["By machine: " + [...x.mc].sort((p, q) => q[1] - p[1]).map(([m, v]) => `${m} ${hmT(v)} h`).join(" · "), "", "", "", "", ""], { left: [0], fill: "FFFFF2CC" }); ws.mergeCells(r - 1, 1, r - 1, 6); }
         r++; } } }
   // sheet 4: Rompad and Pit project (rockbreakers, work area per shift)
-  { const RB = fleet().flatMap(([g, L]) => /rock/i.test(g) ? L : []); if (RB.length) { const A = Object.fromEntries(AREAS.map(a => [a, {}]));
+  { const RB = fleet(from).flatMap(([g, L]) => /rock/i.test(g) ? L : []); if (RB.length) { const A = Object.fromEntries(AREAS.map(a => [a, {}]));
       for (const d of days) for (const sh of ["Day", "Night"]) { if (shiftWin(d, sh)[0] > now) continue; for (const mc of RB) { if (offShift(mc, d, sh)) continue; const x = shiftSum(mc, d, sh), hh = shiftMachHrs(d, mc, sh); if (!x.filled && !x.down && !hh) continue;
           const P = A[areaOf(d, mc, sh)] || A.Rompad, q = P[mc] = P[mc] || { n: 0, hrs: 0, avail: 0, BD: 0, PM: 0, down: 0 }; q.n++; q.hrs += hh; q.avail += x.avail; q.BD += x.BD; q.PM += x.PM; q.down += x.down; } }
       ws = wb.addWorksheet("Rompad and Pit project", wsOpt); ws.columns = [16, 10, 16, 16, 16, 16, 14].map(w => ({ width: w }));
@@ -2404,7 +2413,7 @@ async function exportBdReport(from, to) {
   // sheet 5: daily availability per machine
   if (days.length > 1) { ws = wb.addWorksheet("Daily availability", wsOpt); ws.columns = [14, 12, ...days.map(() => 7)].map(w => ({ width: w })); top(ws, days.length + 2, `DAILY AVAILABILITY – ${period}`, "Each day 06:00 to 06:00"); r = 7;
     r = head(ws, r, ["Group", "Machine", ...days.map(d => fmt(d).slice(0, 5))]); k = 0;
-    for (const [g, L] of fleet()) L.forEach((mc, i) => { const V = days.map(d => { const x = daySum(mc, d); return x && x.total ? x.avail / x.total : ""; }); r = row(ws, r, [i ? "" : g, mc, ...V], { k: k++, pct: days.map((_, j) => j + 2) });
+    for (const [g, L] of fleet(from)) L.forEach((mc, i) => { const V = days.map(d => { const x = daySum(mc, d); return x && x.total ? x.avail / x.total : ""; }); r = row(ws, r, [i ? "" : g, mc, ...V], { k: k++, pct: days.map((_, j) => j + 2) });
       V.forEach((v, j) => { if (v !== "") ws.getCell(r - 1, j + 3).fill = fill(v >= .9 ? "FFC6EFCE" : v >= .7 ? "FFFFEB9C" : "FFFFC7CE"); }); }); }
   // one sheet per machine: hours pie, breakdown reasons, day by day, every stop
   for (const { g, mc } of M) { const P = per[mc], tot = P.avail + P.down; if (!tot) continue; const nm = mc.slice(0, 30);
@@ -2460,7 +2469,7 @@ async function exportXlsx(from, to) {
   head(ws, 7, ["Group", "Machine", ...days.map(x => days.some(y => y.slice(0, 7) !== m) ? x.slice(8) + "/" + x.slice(5, 7) : +x.slice(8)), "Available (h:mm)", "Breakdown (h:mm)", "Planned maint. (h:mm)", "Down (h:mm)", "Availability %"]); r = 8;
   const pct = (a, d) => a + d ? a / (a + d) : "";
   const fleetT = { per: days.map(() => 0), avail: 0, BD: 0, PM: 0, SB: 0, down: 0 };
-  for (const [g, L] of fleet()) { const gt = { per: days.map(() => 0), avail: 0, BD: 0, PM: 0, SB: 0, down: 0 };
+  for (const [g, L] of fleet(from)) { const gt = { per: days.map(() => 0), avail: 0, BD: 0, PM: 0, SB: 0, down: 0 };
     for (const mc of L) { const S = days.map(x => daySum(mc, x)), t = { avail: 0, BD: 0, PM: 0, SB: 0, down: 0 }; S.forEach((s, i) => { if (s) { gt.per[i] += s.avail; for (const k in t) { t[k] += s[k]; gt[k] += s[k]; } } });
       row(ws, r, [g, mc, ...S.map(s => s ? Math.round(s.avail * 100) / 100 : ""), t.avail, t.BD, t.PM, t.down, pct(t.avail, t.down)], { boldCol: [1] , pct: [nc - 1] }); ws.getCell(r, nc).numFmt = "0%"; r++; }
     row(ws, r, [`${g} total`, "", ...gt.per.map(v => Math.round(v * 100) / 100), gt.avail, gt.BD, gt.PM, gt.down, pct(gt.avail, gt.down)], { bold: true, fill: "FFFFF2CC" , pct: [nc - 1] }); ws.getCell(r, nc).numFmt = "0%"; r++;
@@ -2472,7 +2481,7 @@ async function exportXlsx(from, to) {
     top(ws, nm, `Machine hours – ${period}`, "TKR OPERATIONS  ·  THARISA MINE", "From the opening and closing hours (hour meter) per shift, day and night together");
     head(ws, 7, ["Group", "Machine", ...days.map(x => days.some(y => y.slice(0, 7) !== m) ? x.slice(8) + "/" + x.slice(5, 7) : +x.slice(8)), "Machine (h:mm)", "Available (h:mm)"]); r = 8;
     const ft = days.map(() => 0); let fT = 0, fA = 0;
-    for (const [g, L] of fleet()) { const gt = days.map(() => 0); let gT = 0, gA = 0;
+    for (const [g, L] of fleet(from)) { const gt = days.map(() => 0); let gT = 0, gA = 0;
       for (const mc of L) { const V = days.map(x => mh(mc, x)), T = V.reduce((t, v) => t + (v || 0), 0), A = days.reduce((t, x) => t + (daySum(mc, x)?.avail || 0), 0);
         V.forEach((v, i) => { gt[i] += v || 0; }); gT += T; gA += A;
         row(ws, r++, [g, mc, ...V.map(v => v == null ? "" : v), T || "", A || ""], { boldCol: [1] }); }
@@ -2480,7 +2489,7 @@ async function exportXlsx(from, to) {
     row(ws, r++, ["Fleet total", "", ...ft.map(v => v || ""), fT || "", fA || ""], { bold: true, fill: "FFD9D9D9" });
     r++; band(ws, r++, nm, "Hour meter readings per shift");
     head(ws, r++, ["Date", "Shift", "Group", "Machine", "Opening hrs", "Closing hrs", "Machine (h:mm)", "Opening diesel", "Closing diesel", "Captured by"]);
-    for (const x of days) for (const sh of ["Day", "Night"]) for (const [g, L] of fleet()) for (const mc of L) { const M = meterOf(x, mc, sh), em = v => v === undefined || v === ""; if (em(M.open) && em(M.close) && em(M.dopen) && em(M.dclose)) continue;
+    for (const x of days) for (const sh of ["Day", "Night"]) for (const [g, L] of fleet(from)) for (const mc of L) { const M = meterOf(x, mc, sh), em = v => v === undefined || v === ""; if (em(M.open) && em(M.close) && em(M.dopen) && em(M.dclose)) continue;
       row(ws, r++, [fmt(x), sh, g, mc, M.open === "" || M.open === undefined ? "" : +M.open, M.close === "" || M.close === undefined ? "" : +M.close, meterHrs(M) ?? "", em(M.dopen) ? "" : +M.dopen, em(M.dclose) ? "" : +M.dclose, recs.find(q => q.id === `hr_${x}_${mc}` && !q.deleted)?.by || ""], { boldCol: [3], fmt: { 4: "0.0", 5: "0.0" } }); } }
   // 4. delay summary per machine (Control Room), and the drill rigs as in the Metres Delay summary
   { const D = dsData(from, to), B = D.B; ws = wb.addWorksheet("Delay summary", { views: [{ showGridLines: false }] }); const nw = Math.max(9, 2 + B.rigs.length * 2);
@@ -2518,7 +2527,7 @@ async function exportXlsx(from, to) {
       r++; band(ws, r++, 26, `Machine availability – ${sh} shift (${sh === "Day" ? "06:00 to 18:00" : "18:00 to 06:00"})   OP = Operating (working, refuelling, standby)  ·  BD = Breakdown  ·  PM = Planned maintenance`);
       head(ws, r++, ["Group", "Machine", "Opening hrs", "Closing hrs", "Opening diesel", "Closing diesel", "Machine hrs (h:mm)", ...HRS(sh).map(hLabel), "Down at", "Back up", "Reason / comments", "Avail (h:mm)", "BD (h:mm)", "PM (h:mm)", "Down (h:mm)"]);
       const [a, b] = shiftWin(d, sh);
-      for (const [g, L] of fleet()) L.forEach((mc, i) => { const E = downEvs(mc).filter(e => toMs(e.start) < b && evEnd(e) > a).sort((x, y) => toMs(x.start) - toMs(y.start)), s = shiftSum(mc, d, sh), C = cellsOf(d, mc);
+      for (const [g, L] of fleet(from)) L.forEach((mc, i) => { const E = downEvs(mc).filter(e => toMs(e.start) < b && evEnd(e) > a).sort((x, y) => toMs(x.start) - toMs(y.start)), s = shiftSum(mc, d, sh), C = cellsOf(d, mc);
         const M3 = meterOf(d, mc, sh);
         row(ws, r++, [i ? "" : g, mc, M3.open === undefined || M3.open === "" ? "" : +M3.open, M3.close === undefined || M3.close === "" ? "" : +M3.close, M3.dopen === undefined || M3.dopen === "" ? "" : +M3.dopen, M3.dclose === undefined || M3.dclose === "" ? "" : +M3.dclose, meterHrs(M3) ?? "", ...HRS(sh).map(h => { const v = cellVal(d, mc, h, C); return v === "SB" ? "RF" : v; }), E.map(e => toMs(e.start) < a ? tOf(a) : hhmm(e.start)).join(", "), E.map(e => e.end && toMs(e.end) <= b ? hhmm(e.end) : "").filter(Boolean).join(", "),
           [...new Set([...E.map(e => e.reason), recs.find(x => x.id === `hr_${d}_${mc}` && !x.deleted)?.notes?.[sh]].filter(Boolean))].join("; "),
@@ -2526,13 +2535,13 @@ async function exportXlsx(from, to) {
     }
     r++; band(ws, r++, 21, "Breakdown summary for the day (06:00 to 06:00)"); head(ws, r++, ["Group", "Machine", "Breakdown (h:mm)", "Planned maint. (h:mm)", "Down (h:mm)", "Reasons", "", "", "", "", "", "", "Hours to next maintenance"]);
     { const [a0] = shiftWin(d, "Day"), [, b0] = shiftWin(d, "Night"); let tB = 0, tP = 0, tD = 0;
-      for (const [g, L] of fleet()) L.forEach((mc, i) => { const s = daySum(mc, d) || { BD: 0, PM: 0, down: 0 }, hrR = recs.find(x => x.id === `hr_${d}_${mc}` && !x.deleted);
+      for (const [g, L] of fleet(from)) L.forEach((mc, i) => { const s = daySum(mc, d) || { BD: 0, PM: 0, down: 0 }, hrR = recs.find(x => x.id === `hr_${d}_${mc}` && !x.deleted);
         const why = [...new Set([...downEvs(mc).filter(e => toMs(e.start) < b0 && evEnd(e) > a0).map(e => (e.reason || "").trim()), (hrR?.notes?.Day || "").trim(), (hrR?.notes?.Night || "").trim()].filter(Boolean))].join("; ");
         tB += s.BD; tP += s.PM; tD += s.down;
         row(ws, r, [i ? "" : g, mc, s.BD || "", s.PM || "", s.down || "", why, "", "", "", "", "", "", pmText(mc, d)], { boldCol: [0, 1], left: [5], wrap: true }); ws.mergeCells(r, 6, r, 12); r++; });
       row(ws, r, ["Total", "", tB || "", tP || "", tD || "", "Machine hours added together", "", "", "", "", "", "", ""], { bold: true, fill: "FFFFF2CC", left: [5] }); ws.mergeCells(r, 6, r, 12); r++; }
     r++; band(ws, r++, 21, "24-hour availability summary per machine"); head(ws, r++, ["Group", "Machine", "Available (h:mm)", "Breakdown (h:mm)", "Planned maint. (h:mm)", "Down (h:mm)", "Total (h:mm)", "Availability %"]);
-    for (const [g, L] of fleet()) L.forEach((mc, i) => { const s = daySum(mc, d); row(ws, r, [i ? "" : g, mc, ...(s ? [s.avail, s.BD, s.PM, s.down, s.avail + s.down, s.pct ?? ""] : ["", "", "", "", "", ""])], { boldCol: [0, 1] , pct: [8 - 1] }); ws.getCell(r, 8).numFmt = "0%"; r++; });
+    for (const [g, L] of fleet(from)) L.forEach((mc, i) => { const s = daySum(mc, d); row(ws, r, [i ? "" : g, mc, ...(s ? [s.avail, s.BD, s.PM, s.down, s.avail + s.down, s.pct ?? ""] : ["", "", "", "", "", ""])], { boldCol: [0, 1] , pct: [8 - 1] }); ws.getCell(r, 8).numFmt = "0%"; r++; });
     r++; band(ws, r++, 21, "Hourly update log"); head(ws, r++, ["Hour", "Updated", "Time done", "Controller", "Notes"]);
     for (let h = 6; h < 30; h++) { const hh = h % 24, st = toMs((h >= 24 ? addDays(d, 1) : d) + `T${pad(hh)}:00`), L = logs.filter(l => l.at >= st && l.at < st + 36e5);
       row(ws, r++, [`${pad(hh)}:00–${pad((hh + 1) % 24)}:00`, L.length ? "✓" : "", L[0] ? new Date(L[0].at).toTimeString().slice(0, 5) : "", [...new Set(L.map(l => l.by))].join(", "), L.map(l => l.what).slice(0, 4).join(" · ")], { left: [4] }); }
