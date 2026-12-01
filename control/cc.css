@@ -279,3 +279,9 @@ td.lt .pittick{display:flex!important;margin:4px 0 0;width:max-content}
 .mntwait.need{border:1px solid #d4a12a;background:rgba(212,161,42,.08)}
 
 .xltabs .xtcal{flex:none;display:flex;align-items:center;gap:4px;padding:0 6px;font-size:13px;color:#cfd3cc}.xltabs .xtcal input{min-height:32px;padding:2px 6px;font-size:13px;width:auto}
+
+/* phones: draw only the parts of the dashboard that are on screen (rows further down are drawn as you reach them, instead of all at once) */
+.ro .hbrow{content-visibility:auto;contain-intrinsic-size:auto 150px}
+@media (max-width:700px){.ro .hbrow{contain-intrinsic-size:auto 190px}}
+.ro .hboard,.ro section.card,.ro .areas,.ro .bdday{contain:layout paint}
+.ro section.card{content-visibility:auto;contain-intrinsic-size:auto 420px}
