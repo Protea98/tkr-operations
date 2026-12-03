@@ -1611,9 +1611,9 @@ const mimeOf = n => MIMES[(n.split(".").pop() || "").toLowerCase()] || "applicat
 const canOpen = r => /^image\/(jpeg|png|webp|gif)$|pdf/.test(r.mime || "") || /\.(pdf|jpe?g|png)$/i.test(r.name || "");
 const sizeTxt = b => !b ? "" : b < 1048576 ? Math.max(1, Math.round(b / 1024)) + " KB" : (b / 1048576).toFixed(1).replace(".", ",") + " MB";
 /* the Documents tab: every uploaded file, per machine, to look up and download */
-let fMach = "", fType = "", fFind = "";
-function fileList() { const q = fFind.toLowerCase();
-  return R("doc").filter(x => x.date?.startsWith(month) && (!fMach || (fMach === "-" ? !x.machine : x.machine === fMach)) && (!fType || x.type === fType) && (!q || `${x.name} ${x.machine} ${x.type} ${x.by}`.toLowerCase().includes(q)))
+let fMach = "", fType = "", fFind = "", fDay = "";
+function fileList(noType) { const q = fFind.toLowerCase();
+  return R("doc").filter(x => x.date?.startsWith(month) && (!fDay || x.date === fDay) && (noType || !fType || x.type === fType) && (!fMach || (fMach === "-" ? !x.machine : x.machine === fMach)) && (!q || `${x.name} ${x.machine} ${x.type} ${x.by}`.toLowerCase().includes(q)))
     .sort((a, b) => b.date.localeCompare(a.date) || (b.shift || "").localeCompare(a.shift || "") || (b.editedAt || 0) - (a.editedAt || 0)); }
 let fSub = "files", fPick = "";
 const NEED_ALL = ["Checklist", "Job card", "Fleet report", "Tally sheet", "Trip summary"];
@@ -1645,24 +1645,32 @@ function missingDocsView() {
 }
 function filesView() { return `<div class="openers">${sheet("checks", "Data and documents checklist", checklist(today()), { icon: icon("docs"), sub: `${chkDone(today())} of ${CHECK.flatMap(([, i]) => i).length * COLS.length} ticked today` })}</div>` + filesView0(); }
 function filesView0() {
-  const M = fleet(), L = fileList(), mon = R("doc").filter(x => x.date?.startsWith(month)), cnt = t => mon.filter(x => x.type === t).length;
+  /* month → day → machine → document, with a dashboard at the top for whatever is picked */
+  const M = fleet(), mon = R("doc").filter(x => x.date?.startsWith(month)); if (fDay && !fDay.startsWith(month)) fDay = "";
+  const base = fileList(true), L = base.filter(x => !fType || x.type === fType), cntIn = (A, t) => A.filter(x => x.type === t).length;
   const mb = `<div class="mbar"><button data-mnav="-1">‹</button><b>${monthName(month)}</b><button data-mnav="1" ${month >= today().slice(0, 7) ? "disabled" : ""}>›</button></div>`;
-  const tile = (l, n, s) => `<div class="tile"><div class="l">${l}</div><div class="n">${n}</div><div class="s">${s}</div></div>`;
-  const per = M.flatMap(([, ms]) => ms).map(m => [m, mon.filter(x => x.machine === m).length]);
+  const tile = (l, n, s, on = false, data = "") => `<${data ? "button" : "div"} class="tile${on ? " fsel" : ""}" ${data}><div class="l">${l}</div><div class="n">${n}</div><div class="s">${s}</div></${data ? "button" : "div"}>`;
+  const where = `${fMach ? (fMach === "-" ? "General" : fMach) : "All machines"} · ${fDay ? dow(fDay) + " " + fmt(fDay) : monthName(month)}`;
+  const shown = DOC_TYPES.filter(t => ["Fleet report", "Job card", "Checklist", "Tally sheet"].includes(t) || cntIn(base, t));
+  const dash = `<section class="card fdash"><div class="row" style="justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px"><h2 style="margin:0">${esc(where)}</h2><span class="muted">${base.length} file${base.length === 1 ? "" : "s"} collected${fType ? " · showing " + esc(fType.toLowerCase()) + "s" : ""}</span></div>
+      <div class="tiles ctiles" style="margin-top:10px">${tile("All documents", base.length, "tap to show all", !fType, 'data-ft=""')}${shown.map(t => tile(t + "s", cntIn(base, t), fDay ? "this day" : "this month", fType === t, `data-ft="${esc(t)}"`)).join("")}</div></section>`;
+  const end = month === today().slice(0, 7) ? today() : monthEnd(month), days = []; for (let d = month + "-01"; d <= end; d = addDays(d, 1)) days.push(d);
+  const inM = x => !fMach || (fMach === "-" ? !x.machine : x.machine === fMach);
+  const dayStrip = `<section class="card"><div class="fstep">1 · Day</div><div class="fdays"><button class="sm${!fDay ? " primary" : ""}" data-fday="">Whole month <b>${mon.filter(inM).length}</b></button>${days.map(d => { const n = mon.filter(x => x.date === d && inM(x)).length; return `<button class="fdayb${fDay === d ? " on" : ""}${n ? " has" : ""}" data-fday="${d}"><small>${dow(d)}</small><b>${+d.slice(8)}</b><i>${n || ""}</i></button>`; }).join("")}</div></section>`;
+  const inD = x => !fDay || x.date === fDay, per = [...M.flatMap(([, ms]) => ms), "-"].map(m => [m, mon.filter(x => inD(x) && (m === "-" ? !x.machine : x.machine === m)).length]).filter(([m, n]) => m !== "-" || n);
+  const machStrip = `<section class="card"><div class="fstep">2 · Machine</div><div class="mchips" style="display:flex;flex-wrap:wrap;gap:6px"><button class="sm${!fMach ? " primary" : ""}" data-fm="">All machines</button>${per.map(([m, n]) => `<button class="sm${fMach === m ? " primary" : ""}${n ? "" : " ghost"}" data-fm="${esc(m)}">${m === "-" ? "General" : esc(m)} <b>${n}</b></button>`).join("")}</div></section>`;
+  const docStrip = `<section class="card fbar"><div class="fstep">3 · Documents</div><div class="row" style="gap:6px;flex-wrap:wrap"><button class="sm${!fType ? " primary" : ""}" data-ft="">All <b>${base.length}</b></button>${DOC_TYPES.map(t => `<button class="sm${fType === t ? " primary" : ""}${cntIn(base, t) ? "" : " ghost"}" data-ft="${esc(t)}">${t} <b>${cntIn(base, t)}</b></button>`).join("")}</div>
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;align-items:end;margin-top:12px"><label>Search <input id="fFind" type="search" value="${esc(fFind)}" placeholder="File name or who uploaded"></label><button data-fzip="1" ${L.length ? "" : "disabled"}>Download these (${L.length})</button></div></section>`;
+  const groups = DOC_TYPES.map(t => [t, L.filter(x => x.type === t)]).filter(([, A]) => A.length);
+  const row = x => `<div class="ri"><div class="rt"><b>${esc(x.machine || "General")} · ${esc(x.type)}</b><small>${esc(x.name)}${x.size ? " · " + sizeTxt(x.size) : ""}</small><small>${dow(x.date)} ${fmt(x.date)} · ${esc(x.shift || "")} shift · by ${esc(x.by || "")}</small></div>
+        <div class="row" style="gap:6px;flex:none">${canOpen(x) ? `<button class="sm" data-dview="${x.id}">Open</button>` : ""}<button class="sm primary" data-ddl="${x.id}">Download</button>${me ? `<button class="sm ghost" data-ddel="${x.id}" aria-label="Delete">×</button>` : ""}</div></div>`;
   return pageHead("Control room", "Documents", "Fleet reports, job cards, checklists and any other file, kept for each machine", me ? `<button class="primary" data-upload="${esc(fMach && fMach !== "-" ? fMach : "")}">+ Upload files</button>` : "",
-      me ? "Upload any file for a machine. Everyone who opens the Control Room can find it here and download it." : "Find a file and tap Download. Only controllers can upload.")
+      me ? "Pick the month, then the day, then the machine, then the document." : "Pick the month, day, machine and document, then tap Download. Only controllers can upload.")
     + `<div class="mhead">${mb}</div>`
     + `<div class="row" style="gap:6px;margin:0 0 12px"><button class="${fSub === "files" ? "primary" : ""}" data-fsub="files">Files</button><button class="${fSub === "miss" ? "primary" : ""}" data-fsub="miss">What's missing${(() => { const n = docGaps(month).flatMap(g => g.rows).filter(r => r.miss.length).length; return n ? ` (${n})` : ""; })()}</button></div>`
-    + (fSub === "miss" ? missingDocsView() : `<div class="tiles">${tile("Files this month", mon.length, monthName(month))}${tile("Fleet reports", cnt("Fleet report"), "this month")}${tile("Job cards", cnt("Job card"), "this month")}${tile("Checklists", cnt("Checklist"), "this month")}</div>`
-    + `<section class="card fbar"><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end">
-      <label>Machine <select id="fMach"><option value="">All machines</option>${M.map(([g, ms]) => `<optgroup label="${esc(g)}">${ms.map(m => `<option value="${esc(m)}" ${fMach === m ? "selected" : ""}>${esc(m)}</option>`).join("")}</optgroup>`).join("")}<option value="-" ${fMach === "-" ? "selected" : ""}>General (no one machine)</option></select></label>
-      <label>Document <select id="fType"><option value="">All documents</option>${DOC_TYPES.map(t => `<option ${fType === t ? "selected" : ""}>${t}</option>`).join("")}</select></label>
-      <label>Search <input id="fFind" type="search" value="${esc(fFind)}" placeholder="File name or who uploaded"></label>
-      <button data-fzip="1" ${L.length ? "" : "disabled"}>Download these (${L.length})</button></div>
-      <div class="mchips" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:12px">${per.map(([m, n]) => `<button class="sm${fMach === m ? " primary" : ""}" data-fm="${esc(m)}">${esc(m)} <b>${n}</b></button>`).join("")}</div></section>`
-    + `<div class="res">${L.map(x => `<div class="ri"><div class="rt"><b>${esc(x.machine || "General")} · ${esc(x.type)}</b><small>${esc(x.name)}${x.size ? " · " + sizeTxt(x.size) : ""}</small><small>${dow(x.date)} ${fmt(x.date)} · ${esc(x.shift || "")} shift · by ${esc(x.by || "")}</small></div>
-        <div class="row" style="gap:6px;flex:none">${canOpen(x) ? `<button class="sm" data-dview="${x.id}">Open</button>` : ""}<button class="sm primary" data-ddl="${x.id}">Download</button>${me ? `<button class="sm ghost" data-ddel="${x.id}" aria-label="Delete">×</button>` : ""}</div></div>`).join("")
-      || `<p class="muted" style="text-align:center;padding:24px 0">No files for ${fMach ? esc(fMach === "-" ? "general" : fMach) : "any machine"}${fType ? " · " + esc(fType.toLowerCase()) : ""} in ${monthName(month)}.</p>`}</div>`);
+    + (fSub === "miss" ? missingDocsView() : dash + dayStrip + machStrip + docStrip
+    + (groups.map(([t, A]) => `<section class="card"><h3 style="margin:0 0 8px">${esc(t)}s <span class="muted">(${A.length})</span></h3><div class="res">${A.map(row).join("")}</div></section>`).join("")
+      || `<p class="muted" style="text-align:center;padding:24px 0">No ${fType ? esc(fType.toLowerCase()) + "s" : "files"} for ${esc(where)}.</p>`));
 }
 async function downloadList(L, root) {
   if (L.length === 1) return downloadDoc(L[0].id);
@@ -1732,7 +1740,7 @@ async function clickH(ev) {
   const vb = ev.target.closest("[data-view],[data-unview]");
   if (ev.target.closest("[data-wbopen]")) { wbOpen = true; render(); return; }
   if (vb) { viewer = !!vb.dataset.view; if (!viewer) { pinFor = null; adminStep = ""; } render(); if (viewer) syncNow(false).then(() => { if (viewer && !me) render(); }); return; }
-  if (!me) { if (viewer) { if (sheetClick(ev, app)) return; const b = ev.target.closest("[data-sh],[data-wbm],[data-tab],[data-ddl],[data-dview],[data-dzip],[data-fzip],[data-mnav],[data-fsub],[data-fpick],[data-fm]"); if (!b) return; } }   // viewing only: nothing can be changed
+  if (!me) { if (viewer) { if (sheetClick(ev, app)) return; const b = ev.target.closest("[data-sh],[data-wbm],[data-tab],[data-ddl],[data-dview],[data-dzip],[data-fzip],[data-mnav],[data-fsub],[data-fpick],[data-fm],[data-fday],[data-ft]"); if (!b) return; } }   // viewing only: nothing can be changed
   const hb = ev.target.closest("[data-hcell]"); if (hb) { if (!me) return; cellMenu(hb); return; }
   if (sheetClick(ev, app)) return;
   const ne = ev.target.closest("[data-newev]"); if (ne) { openEv(evForm({}, ne.dataset.newev), "Log breakdown"); return; }
@@ -1778,8 +1786,10 @@ async function clickH(ev) {
   if (b.dataset.fpick !== undefined) { fPick = fPick === b.dataset.fpick ? "" : b.dataset.fpick; render(); return; }
   if (b.dataset.need) { if (!me) return; const L = needList(), t = b.dataset.need, nx = L.includes(t) ? L.filter(x => x !== t) : [...L, t]; if (!nx.length) { toast("Keep at least one document."); return; }
     await put({ id: "dneed", kind: "dneed", ym: "setup", list: NEED_ALL.filter(x => nx.includes(x)) }, `Documents needed per shift: ${nx.join(", ")}`); render(); return; }
-  if (b.dataset.fm) { fMach = fMach === b.dataset.fm ? "" : b.dataset.fm; render(); return; }
-  if (b.dataset.fzip) { b.disabled = true; try { await downloadList(fileList(), `Control Room documents ${monthName(month)}${fMach ? " " + (fMach === "-" ? "General" : fMach) : ""}${fType ? " " + fType : ""}`); } catch (e) { console.warn(e); toast("The download couldn't be made."); } b.disabled = false; return; }
+  if (b.dataset.fm !== undefined) { fMach = b.dataset.fm && fMach !== b.dataset.fm ? b.dataset.fm : ""; render(); return; }
+  if (b.dataset.fday !== undefined) { fDay = b.dataset.fday && fDay !== b.dataset.fday ? b.dataset.fday : ""; render(); return; }
+  if (b.dataset.ft !== undefined) { fType = b.dataset.ft && fType !== b.dataset.ft ? b.dataset.ft : ""; render(); return; }
+  if (b.dataset.fzip) { b.disabled = true; try { await downloadList(fileList(), `Control Room documents ${monthName(month)}${fMach ? " " + (fMach === "-" ? "General" : fMach) : ""}${fDay ? " " + fmt(fDay).replace(/\//g, "-") : ""}${fType ? " " + fType : ""}`); } catch (e) { console.warn(e); toast("The download couldn't be made."); } b.disabled = false; return; }
   if (b.dataset.dzip) { b.disabled = true; try { await downloadAll(b.dataset.dzip); } catch (e) { console.warn(e); toast("The download couldn't be made."); } b.disabled = false; return; }
   if (b.dataset.ddel) { const r = recs.find(x => x.id === b.dataset.ddel); if (r && confirm(`Delete ${r.name}?`)) { await put({ ...r, deleted: true }, `Deleted document ${r.type} ${r.machine}`); if (r.machine && document.getElementById("evPanel") && tab !== "files") openEv(docsPanel(r.machine, r.date + "|" + r.shift), `${r.machine} · documents`); else closeEv(); render(); } return; }
   if (b.dataset.addmg) { openEv(machForm(+b.dataset.addmg, "add"), "Add a machine"); return; }

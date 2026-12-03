@@ -285,3 +285,12 @@ td.lt .pittick{display:flex!important;margin:4px 0 0;width:max-content}
 @media (max-width:700px){.ro .hbrow{contain-intrinsic-size:auto 190px}}
 .ro .hboard,.ro section.card,.ro .areas,.ro .bdday{contain:layout paint}
 .ro section.card{content-visibility:auto;contain-intrinsic-size:auto 420px}
+/* Documents: month → day → machine → document */
+.fstep{font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:var(--gold);margin:0 0 8px;font-weight:700}
+.fdash button.tile{text-align:left;font:inherit;color:inherit;cursor:pointer;border:1px solid var(--line,#333)}
+.fdash .tile.fsel{outline:2px solid var(--gold);outline-offset:-2px}
+.fdays{display:flex;flex-wrap:wrap;gap:5px;align-items:stretch}
+.fdays>.sm{align-self:center}
+.fdayb{display:flex;flex-direction:column;align-items:center;min-width:44px;padding:4px 2px;border-radius:9px;line-height:1.1;font:inherit;cursor:pointer;opacity:.6}
+.fdayb small{font-size:10px;opacity:.8}.fdayb b{font-size:16px}.fdayb i{font-style:normal;font-size:10px;color:var(--gold);min-height:12px;font-weight:700}
+.fdayb.has{opacity:1}.fdayb.on{outline:2px solid var(--gold);outline-offset:-2px;opacity:1}
