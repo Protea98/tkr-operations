@@ -312,3 +312,4 @@ td.lt .pittick{display:flex!important;margin:4px 0 0;width:max-content}
 .lib-who summary{cursor:pointer;font-weight:600}
 .lib-pdf label{display:flex;flex-direction:column;gap:4px;font-size:12px}
 .ro .lib-tools input,.ro .lib-pdf input{border:1px solid #3a3a3a!important;background:#151a1a!important}
+.lib-crumbs .lib-back{background:var(--gold);color:#111;text-decoration:none;border-radius:999px;padding:6px 14px;margin-right:6px;font-weight:700}

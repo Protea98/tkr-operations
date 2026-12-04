@@ -1748,7 +1748,7 @@ function filesView0() {
   const q = fFind.trim().toLowerCase(), mName = m => m === "-" ? "General" : m, inM = (x, m) => m === "-" ? !x.machine : x.machine === m;
   const row = x => `<div class="ri lib-file"><div class="lib-ic">${/^image\//.test(x.mime || "") ? "🖼" : "📄"}</div><div class="rt"><b>${esc(x.name)}</b><small>${esc(libT(x) === "Checklist" ? x.type : libT(x))}${q || !fMach ? " · " + esc(x.machine || "General") : ""}${q || !fDay ? ` · ${dow(x.date)} ${fmt(x.date)}` : ""} · ${esc(x.shift || "")} shift · uploaded ${tAt(x.at || x.editedAt)} by ${esc(x.by || "-")}${x.size ? " · " + sizeTxt(x.size) : ""}</small></div>
       <div class="row" style="gap:6px;flex:none">${canOpen(x) ? `<button class="sm" data-dview="${x.id}">Open</button>` : ""}<button class="sm primary" data-ddl="${x.id}">Download</button>${me ? `<button class="sm ghost" data-ddel="${x.id}" aria-label="Delete">×</button>` : ""}</div></div>`;
-  const crumbs = !fDay ? "" : `<nav class="lib-crumbs"><button data-lib="month">${monthName(month)}</button>${fDay ? `<span>›</span><button data-lib="day">${dow(fDay)} ${fmt(fDay)}</button>` : ""}${fDay && fMach ? `<span>›</span><b>${esc(mName(fMach))}</b>` : ""}</nav>`;
+  const crumbs = !fDay && !fFind ? "" : `<nav class="lib-crumbs"><button class="lib-back" data-lib="up">‹ Back</button><button data-lib="month">${monthName(month)}</button>${fDay ? `<span>›</span><button data-lib="day">${dow(fDay)} ${fmt(fDay)}</button>` : ""}${fDay && fMach ? `<span>›</span><b>${esc(mName(fMach))}</b>` : ""}</nav>`;
   let scope = mon, title, body;
   if (q) { scope = mon.filter(x => `${x.name} ${x.machine} ${x.type} ${x.by}`.toLowerCase().includes(q)); title = `Search: “${esc(fFind)}”`;
     body = scope.length ? `<section class="card"><div class="res">${scope.sort((a, b) => b.date.localeCompare(a.date)).map(row).join("")}</div></section>` : `<p class="muted lib-empty">Nothing found in ${monthName(month)}.</p>`; }
@@ -1891,7 +1891,7 @@ async function clickH(ev) {
     await put({ id: "dneed", kind: "dneed", ym: "setup", list: NEED_ALL.filter(x => nx.includes(x)) }, `Documents needed per shift: ${nx.join(", ")}`); render(); return; }
   if (b.dataset.fm !== undefined) { fMach = b.dataset.fm; if (tab === "files" && fSub === "files") window.scrollTo(0, 0); render(); return; }
   if (b.dataset.fday !== undefined) { fDay = b.dataset.fday; fMach = ""; fFind = ""; render(); window.scrollTo(0, 0); return; }
-  if (b.dataset.lib) { if (b.dataset.lib === "month") fDay = ""; fMach = ""; fFind = ""; render(); return; }
+  if (b.dataset.lib) { if (b.dataset.lib === "up") { if (fFind) fFind = ""; else if (fMach) fMach = ""; else fDay = ""; } else { if (b.dataset.lib === "month") fDay = ""; fMach = ""; fFind = ""; } render(); scrollTo(0, 0); return; }
   if (b.dataset.ft !== undefined) { fType = b.dataset.ft && fType !== b.dataset.ft ? b.dataset.ft : ""; render(); return; }
   if (b.dataset.fzip) { b.disabled = true; try { await downloadList(fileList(), `Control Room documents ${monthName(month)}${fMach ? " " + (fMach === "-" ? "General" : fMach) : ""}${fDay ? " " + fmt(fDay).replace(/\//g, "-") : ""}${fType ? " " + fType : ""}`); } catch (e) { console.warn(e); toast("The download couldn't be made."); } b.disabled = false; return; }
   if (b.dataset.dzip) { b.disabled = true; try { await downloadAll(b.dataset.dzip); } catch (e) { console.warn(e); toast("The download couldn't be made."); } b.disabled = false; return; }
@@ -1922,7 +1922,7 @@ async function clickH(ev) {
     try { await navigator.clipboard.writeText(t); toast("List copied. Paste it in WhatsApp."); } catch { openEv(`<textarea style="width:100%;min-height:300px">${esc(t)}</textarea>`, "Job cards needed"); } return; }
   if (b.dataset.prewa !== undefined) { const t = preWhatsApp(); try { await navigator.clipboard.writeText(t); toast("Summary copied. Paste it in WhatsApp."); } catch { openEv(`<textarea style="width:100%;min-height:300px">${esc(t)}</textarea>`, "WhatsApp summary"); } return; }
   if (b.dataset.prefix) { await preFixed(b.dataset.prefix); return; }
-  if (b.dataset.tab) { tab = b.dataset.tab; closeSheet(app); render(); scrollTo(0, 0); return; }
+  if (b.dataset.tab) { if (b.dataset.tab === "files") { fDay = ""; fMach = ""; fFind = ""; } tab = b.dataset.tab; closeSheet(app); render(); scrollTo(0, 0); return; }
   if (b.dataset.dnav) { date = addDays(date, +b.dataset.dnav); render(); return; }
   if (b.hasAttribute("data-today")) { date = today(); render(); return; }
   if (b.dataset.mnav) { month = shiftMonth(month, +b.dataset.mnav); render(); return; }
