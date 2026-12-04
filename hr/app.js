@@ -44,7 +44,7 @@ const LEVELS = [
 const MGMT = LEVELS.slice(0, 3);
 const WARN_TYPES = ["Verbal warning", "Written warning", "Final written warning", "Suspension", "Disciplinary hearing", "Dismissal"];
 const PDP_STATUS = ["Not started", "In progress", "Completed"];
-const TERM_REASONS = ["Resigned", "Dismissed", "Contract ended", "Retired", "Absconded", "Deceased", "Other"];
+const TERM_REASONS = ["Resigned", "Dismissed", "Mutual Separation Agreement", "Contract ended", "Retired", "Absconded", "Deceased", "Other"];
 
 /* ---------- state ---------- */
 let email = "", access = { editors: [], viewers: [] }, view = "dash";
