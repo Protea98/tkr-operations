@@ -1842,9 +1842,10 @@ document.addEventListener("click", async ev => {
       if (hStart(pv[0], pv[1]) >= shiftWin(d, +h < 18 ? "Day" : "Night")[0] && !(pr?.cells?.[pv[1]]) && cellVal(pv[0], mc, pv[1]) !== prev) await setCell(pv[0], mc, pv[1], prev, { prev }); }
     await joinRuns(); if (!val) toast(`${mc} ${hLabel(+h)} cleared.`); render();
 
-    if ((val === "BD" || val === "PM") && a + 36e5 <= Date.now()) {   // an hour already gone: ask the real times straight away so the box shows green / blue or red / green
-      const e = downEvs(mc).find(x => x.type === val && x.grid && !x.deleted && toMs(x.start) < a + 36e5 && evEnd(x) > a);
-      if (e) { openEv(evForm(e), `${mc} · ${TYPES[val].toLowerCase()} – type the times`); toast("Type when it stopped and when it was back. The rest of the hour stays green."); } }
+    if ((val === "BD" || val === "PM") && a <= Date.now()) {   // breakdown or maintenance picked: ask the real times straight away (this hour too)
+      const e = downEvs(mc).find(x => x.type === val && !x.deleted && toMs(x.start) < a + 36e5 && evEnd(x) > a), iso = t => new Date(t - new Date(t).getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+      openEv(e ? evForm(e) : evForm({ machine: mc, type: val, start: iso(a) }, ""), `${mc} · ${TYPES[val].toLowerCase()} – type the times`);
+      toast(a + 36e5 <= Date.now() ? "Type when it stopped and when it was back. The rest of the hour stays green." : "Type when it stopped. Leave Ended empty while it is still down."); }
     return; }
   if (pop && !ev.target.closest("#hpop") && !ev.target.closest("[data-hcell]")) pop.remove();
 }, true);

@@ -319,3 +319,8 @@ td.lt .pittick{display:flex!important;margin:4px 0 0;width:max-content}
 .chkm-t b{font-size:13px}.chkm-t .n{font-size:26px;font-weight:800;line-height:1.1}.chkm-t .n small{font-size:14px;opacity:.6}.chkm-t>small{font-size:11px;opacity:.8}
 .chkm-t i{position:absolute;left:0;bottom:0;height:4px;background:var(--gold)}
 .chkm-t.good i{background:var(--ok)}.chkm-t.low i{background:var(--bad)}.chkm-t.low .n{color:var(--bad)}
+/* day sheet: the sideways scroll bar always on screen, not below the bottom of the table */
+.xlwrap{max-height:calc(100vh - 150px);overflow:auto;scrollbar-width:auto;scrollbar-color:#d4a12a #1b1f1e}
+.xlwrap::-webkit-scrollbar{height:16px;width:12px}.xlwrap::-webkit-scrollbar-thumb{background:#d4a12a;border-radius:8px;border:3px solid #1b1f1e}.xlwrap::-webkit-scrollbar-track{background:#1b1f1e}
+.sheet-body{scrollbar-width:auto}
+.xlwrap table.xl thead th{position:sticky;top:0;z-index:2}
