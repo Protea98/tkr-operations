@@ -1419,13 +1419,16 @@ async function backUp(id) {
 
 /* ---------- sessions: log in, log out ---------- */
 let admApp = null;
-/* one person on duty at a time: the "duty" record says who is signed in and on which PC. A controller can't sign in while someone else is on duty;
-   the admin can, and then everyone else is signed out. The PC on duty confirms it every 2 minutes; after 15 minutes without that, the duty is free. */
+/* one controller signed in at a time: the "duty" record says who, on which PC, when they signed in and when they last did something. The same controller can sign in anywhere;
+   another controller can only take over after 2 hours with nothing done, or 15 minutes after that PC went off. Admins sign in any time and never take the duty. */
+
 let devId = ""; try { devId = localStorage.getItem("tkr-ctl-dev") || ""; if (!devId) { devId = "d_" + uid(); localStorage.setItem("tkr-ctl-dev", devId); } } catch { devId = "d_" + uid(); }
 const dutyRec = () => recs.find(r => r.id === "duty" && !r.deleted);
 const dutyLive = () => { const x = dutyRec(); return x && x.sid && !x.admin && Date.now() - (x.at || 0) < 15 * 6e4 ? x : null; };   // an admin never holds the duty: controllers can always sign in
+let lastAct = Date.now(); for (const t of ["pointerdown", "keydown"]) addEventListener(t, () => { lastAct = Date.now(); }, { passive: true, capture: true });
+const idleOf = x => Date.now() - Math.max(x.act || x.since || 0, x.since || 0);   // how long the controller on duty has done nothing
 async function setDuty(on) { if (me?.admin || MNT) return;   // signing in on the Maintenance page never takes the duty from the Control Room PC
-  const old = dutyRec(); if (on) await put({ ...(old || {}), id: "duty", kind: "duty", ym: "setup", user: me.id, name: me.name, sid: me.sid, since: me.start, dev: devId, admin: !!me.admin, at: Date.now(), deleted: false });
+  const old = dutyRec(); if (on) await put({ ...(old || {}), id: "duty", kind: "duty", ym: "setup", user: me.id, name: me.name, sid: me.sid, since: me.start, act: lastAct, dev: devId, admin: !!me.admin, at: Date.now(), deleted: false });
   else if (old && old.sid === me?.sid) await put({ ...old, sid: "", at: 0 }); syncSoon(); }
 function dutyCheck() { const x = dutyLive(); if (!me || !x || x.sid === me.sid) return;
   if (me.admin) return;
@@ -1434,7 +1437,7 @@ function dutyCheck() { const x = dutyLive(); if (!me || !x || x.sid === me.sid) 
   popupMsg("Signed out", `${esc(who)} is now on duty in the Control Room${x.admin ? " (admin)" : ""}. Only one person can be signed in at a time, so this PC was signed out.`); }
 setInterval(() => { if (me && dutyRec()?.sid === me.sid) setDuty(true); }, 2 * 6e4);
 async function startSession(u) {
-  const x = dutyLive(); if (x && x.user !== u.id && !u.admin && !confirm(`${x.name} is signed in to the Control Room on another PC. Only one controller can be signed in at a time.\n\nSign in here? ${x.name} is signed out on the other PC and anything they were typing is kept.`)) return false;
+  const x = dutyLive(); if (x && x.user !== u.id && !u.admin && idleOf(x) < 2 * 36e5) { const t = new Date(Math.max(x.act || 0, x.since || 0)); popupMsg("Another controller is signed in", `${esc(x.name)} is signed in to the Control Room on another PC and was last busy at ${t.toTimeString().slice(0, 5)}. Only one controller can be signed in at a time: ask ${esc(x.name)} to log out, or sign in after ${new Date(t.getTime() + 2 * 36e5).toTimeString().slice(0, 5)} (2 hours with nothing done) and this sign-in takes over.`); return false; }
   const sid = "s_" + uid(), start = Date.now(); me = { ...u, sid, start }; await metaSet("me", { id: u.id, admin: !!u.admin, sid, start, until: start + (u.admin ? 12 : 14) * 36e5 });
   await setDuty(true); setTimeout(restoreDraft, 400); return true; }
 /* logging out, or being signed out, never loses work: the box being typed in is saved, every save still running is finished, an open form is saved,
