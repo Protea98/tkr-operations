@@ -107,7 +107,7 @@ async function discardChanges() {
   const n = undo.filter(u => recs.find(x => x.id === u.id)?.kind !== "log").length; await clearUndo(); syncSoon(); return n;
 }
 async function put(r, log, asBy) {
-  if (me && !me.admin && r.kind !== "duty" && r.kind !== "log" && !["doc", "pre", "svc"].includes(r.kind) && !(r.kind === "ev" && r.jc)) { const x = dutyLive(); if (x && x.sid !== me.sid) { dutyCheck(); throw new Error("not on duty"); } }   // only the person on duty can change anything
+  if (me && !me.admin && r.kind !== "duty" && r.kind !== "log" && !["doc", "pre", "svc"].includes(r.kind) && !(r.kind === "ev" && r.jc)) { const x = dutyLive(); if (x && x.sid !== me.sid) { if ((x.since || 0) < me.start) setDuty(true); else { dutyCheck(); throw new Error("not on duty"); } } }   // only the person on duty can change anything
   const old = recs.find(x => x.id === r.id); journal(r.id, old);
   if (r.kind === "hr") { const a0 = old?.cells || {}, b0 = r.cells || {}, ct = { ...(old?.ct || {}), ...(r.ct || {}) }, t0 = Date.now();   // when each hour box last changed (also when it was emptied), so PCs merge box by box
     for (const k of new Set([...Object.keys(a0), ...Object.keys(b0)])) if ((a0[k] || "") !== (b0[k] || "")) ct[k] = t0; r = { ...r, ct }; }
@@ -1425,15 +1425,16 @@ let devId = ""; try { devId = localStorage.getItem("tkr-ctl-dev") || ""; if (!de
 const dutyRec = () => recs.find(r => r.id === "duty" && !r.deleted);
 const dutyLive = () => { const x = dutyRec(); return x && x.sid && !x.admin && Date.now() - (x.at || 0) < 15 * 6e4 ? x : null; };   // an admin never holds the duty: controllers can always sign in
 async function setDuty(on) { if (me?.admin || MNT) return;   // signing in on the Maintenance page never takes the duty from the Control Room PC
-  const old = dutyRec(); if (on) await put({ ...(old || {}), id: "duty", kind: "duty", ym: "setup", user: me.id, name: me.name, sid: me.sid, dev: devId, admin: !!me.admin, at: Date.now(), deleted: false });
+  const old = dutyRec(); if (on) await put({ ...(old || {}), id: "duty", kind: "duty", ym: "setup", user: me.id, name: me.name, sid: me.sid, since: me.start, dev: devId, admin: !!me.admin, at: Date.now(), deleted: false });
   else if (old && old.sid === me?.sid) await put({ ...old, sid: "", at: 0 }); syncSoon(); }
 function dutyCheck() { const x = dutyLive(); if (!me || !x || x.sid === me.sid) return;
-  if (me.admin) return;   // admins sign in beside the controller on duty and are never signed out by them
+  if (me.admin) return;
+  if ((x.since || 0) < me.start) { setDuty(true); return; }   // an older sign-in (a PC that was switched off): this PC is the newest, it keeps the duty   // admins sign in beside the controller on duty and are never signed out by them
   const who = x.name; keepDraft(me.name); me = null; metaSet("me", null).catch(() => {}); clearUndo().catch(() => {}); pinFor = null; tab = "now"; closeEv(); render();
   popupMsg("Signed out", `${esc(who)} is now on duty in the Control Room${x.admin ? " (admin)" : ""}. Only one person can be signed in at a time, so this PC was signed out.`); }
 setInterval(() => { if (me && dutyRec()?.sid === me.sid) setDuty(true); }, 2 * 6e4);
 async function startSession(u) {
-  const x = dutyLive(); if (x && x.user !== u.id && !u.admin) { popupMsg("Someone is on duty", `${esc(x.name)} is signed in to the Control Room on another PC. Only one person can be signed in at a time – they must log out first.`); return false; }
+  const x = dutyLive(); if (x && x.user !== u.id && !u.admin && !confirm(`${x.name} is signed in to the Control Room on another PC. Only one controller can be signed in at a time.\n\nSign in here? ${x.name} is signed out on the other PC and anything they were typing is kept.`)) return false;
   const sid = "s_" + uid(), start = Date.now(); me = { ...u, sid, start }; await metaSet("me", { id: u.id, admin: !!u.admin, sid, start, until: start + (u.admin ? 12 : 14) * 36e5 });
   await setDuty(true); setTimeout(restoreDraft, 400); return true; }
 /* logging out, or being signed out, never loses work: the box being typed in is saved, every save still running is finished, an open form is saved,
@@ -2717,7 +2718,7 @@ async function checkClock() { try { const r = await fetch(location.href.split("#
   const s = await metaGet("me");
   if (s && s.until > Date.now()) { const u = s.admin ? (ADMINS.find(a => a.id === s.id) ? { id: s.id, name: ADMINS.find(a => a.id === s.id).name + " (admin)" } : R("admin").find(a => a.id === s.id)) : R("user").find(u => u.id === s.id);
     if (u) { me = { ...u, admin: !!s.admin, sid: s.sid || "s_" + uid(), start: s.start || s.until - 14 * 36e5 }; if (!s.sid) await metaSet("me", { ...s, sid: me.sid, start: me.start });
-      const x = dutyLive(); if (x && x.sid !== me.sid) dutyCheck(); else await setDuty(true); } }
+      const x = dutyLive(); if (x && x.sid !== me.sid && (x.since || 0) >= me.start) dutyCheck(); else await setDuty(true); } }
   try { navigator.storage?.persist?.(); } catch {}
   render(); if (navigator.onLine) fire().catch(() => {});
 })();
