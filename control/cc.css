@@ -294,3 +294,20 @@ td.lt .pittick{display:flex!important;margin:4px 0 0;width:max-content}
 .fdayb{display:flex;flex-direction:column;align-items:center;min-width:44px;padding:4px 2px;border-radius:9px;line-height:1.1;font:inherit;cursor:pointer;opacity:.6}
 .fdayb small{font-size:10px;opacity:.8}.fdayb b{font-size:16px}.fdayb i{font-style:normal;font-size:10px;color:var(--gold);min-height:12px;font-weight:700}
 .fdayb.has{opacity:1}.fdayb.on{outline:2px solid var(--gold);outline-offset:-2px;opacity:1}
+/* Documents library */
+.lib-head{margin:0 0 14px}
+.lib-crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:14px;margin-bottom:6px}
+.lib-crumbs button{background:none;border:0;padding:2px 0;color:var(--gold);font:inherit;font-weight:600;cursor:pointer;text-decoration:underline;text-underline-offset:3px;min-height:0}
+.lib-crumbs span{opacity:.5}
+.lib-title{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px}.lib-title h2{margin:0;font-size:26px}
+.lib-tools{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.lib-tools input{flex:1;min-width:220px}
+.lib-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-bottom:14px}
+.lib-folder{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;padding:14px 14px 12px;border-radius:12px;font:inherit;cursor:pointer;min-height:96px}
+.lib-folder b{font-size:16px}.lib-folder small{opacity:.8;font-size:12px}.lib-folder .lib-k{color:var(--gold);opacity:1;line-height:1.35}
+.lib-folder .lib-fi{font-size:22px;line-height:1}
+.lib-folder.empty{opacity:.45}
+.lib-sec h3{margin:0 0 8px}
+.lib-file{align-items:center}.lib-ic{font-size:22px;flex:none;width:30px;text-align:center}
+.lib-empty{text-align:center;padding:24px 0}
+.lib-who summary{cursor:pointer;font-weight:600}
+.lib-pdf label{display:flex;flex-direction:column;gap:4px;font-size:12px}

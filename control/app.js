@@ -810,7 +810,7 @@ function preView() { const { d: d0, sh: s0 } = shiftNow(); const d = preDay || d
       <div class="tile ${OP.some(f => f.it[2] === "A" && f.v === "NG") ? "alert" : ""}"><div class="l">A-hazard NO GO open</div><div class="n">${OP.filter(f => f.it[2] === "A" && f.v === "NG").length}</div><div class="s">machine must not be used</div></div>
       <div class="tile"><div class="l">GO BUT / B open</div><div class="n">${OP.filter(f => !(f.it[2] === "A" && f.v === "NG")).length}</div><div class="s">${OP.filter(f => f.it[2] === "B" && (now - preWhen(f.p)) > 48 * 36e5).length} past 48 hours</div></div>
       <div class="tile good"><div class="l">Completion</div><div class="n">${pcTxt(tot(wk).got, tot(wk).due)}</div><div class="s">last 7 days · month ${pcTxt(tot(mo).got, tot(mo).due)}</div></div></div>`
-    + chkAudit()
+    + chkAudit() + pdfBar("", "Checklist")
     + `<section class="card"><h3>${sh} shift ${fmt(d)}</h3><table class="mini"><thead><tr><th>Machine</th><th>Checklist</th><th>Operator</th><th>SMR</th><th>SMR vs opening hrs</th><th>Findings</th><th></th></tr></thead><tbody>${due.concat(L.map(p => p.machine).filter(m => !due.includes(m))).map(mc => { const p = L.find(x => x.machine === mc);
       if (!p) return `<tr><td>${esc(mc)}</td><td colspan="5" style="color:#c0392b"><b>Missing</b></td><td><button class="sm" data-precap="${esc(mc)}">Capture</button></td></tr>`;
       const F = preFinds(p), ck = preSmrCheck(p); return `<tr><td>${esc(mc)}</td><td>${esc(p.no || "-")}</td><td>${esc(p.operator || "-")}</td><td>${p.smr === "" || p.smr == null ? "-" : mtxt(p.smr)}</td><td${ck && ck !== "matches" ? ' style="color:#c0392b"' : ""}>${ck || "-"}</td><td>${F.length ? F.map(f => `<span class="pf ${f.v === "NG" && f.it[2] === "A" ? "bad" : "warn"}">${f.v === "NG" ? "NO GO" : "GO BUT"}: ${esc(f.it[1])}</span>`).join(" ") : "All GO"}${p.other ? `<br><small>Other: ${esc(p.other)}</small>` : ""}</td><td>${p.doc ? `<button class="sm ghost" data-dview="${esc(p.doc)}">Photo</button>` : ""} <button class="sm ghost" data-precap="${esc(mc)}" data-preid="${esc(p.id)}">Edit</button></td></tr>`; }).join("") || `<tr><td colspan="7">-</td></tr>`}</tbody></table></section>`
@@ -1685,36 +1685,94 @@ function dupBanner() { const G = dupGroups(); if (!G.length) return "";
   return `<section class="card" style="border:2px solid var(--bad)"><h2 style="margin:0 0 4px;color:var(--bad)">${G.length} identical file${G.length === 1 ? " was" : "s were"} uploaded more than once</h2><p class="muted" style="margin:0 0 10px">The same file is saved twice. Open them to check${me ? ", then delete the extra one" : ""}.</p>
     <div class="res">${G.map(A => A.map((x, i) => `<div class="ri"><div class="rt"><b>${esc(x.machine || "General")} · ${esc(x.type)}${i ? ' <span style="color:var(--bad)">· copy</span>' : ""}</b><small>${esc(x.name)} · ${dow(x.date)} ${fmt(x.date)} ${esc(x.shift || "")} shift</small><small>Uploaded ${tAt(x.at || x.editedAt)} by <b>${esc(x.by || "-")}</b></small></div>
       <div class="row" style="gap:6px;flex:none">${canOpen(x) ? `<button class="sm" data-dview="${x.id}">Open</button>` : ""}${me && i ? `<button class="sm ghost" data-ddel="${x.id}">Delete copy</button>` : ""}</div></div>`).join("")).join('<hr style="border:0;border-top:1px solid var(--line,#333);margin:4px 0">')}</div></section>`; }
+const LIB_T = ["Checklist", "Fleet report", "Tally sheet", "Job card", "Quotation", "Requisition", "Trip summary", "Breakdown report", "Other"];
+const libT = x => /checklist/i.test(x.type || "") ? "Checklist" : LIB_T.includes(x.type) ? x.type : "Other";
+const libSum = A => LIB_T.map(t => [t, A.filter(x => libT(x) === t).length]).filter(([, n]) => n).map(([t, n]) => `${n} ${n === 1 ? t.toLowerCase() : t.toLowerCase() + "s"}`).join(" · ");
+/* one PDF of any documents between two dates: choose the kind (or all) and the machine (or all). Checklists carry what was captured from them */
+async function rangePdf(from, to, kind, mc) {
+  if (!from || !to || to < from) { toast("Choose the From and To dates."); return; }
+  const inM = x => !mc || (mc === "-" ? !x.machine : x.machine === mc), ord = x => x.date + (x.shift === "Night" ? "2" : "1") + (x.machine || "") + (x.at || x.editedAt || 0);
+  const L = R("doc").filter(x => x.date >= from && x.date <= to && inM(x) && (!kind || libT(x) === kind)).sort((a, b) => ord(a).localeCompare(ord(b)));
+  const preOfDoc = new Map(R("pre").filter(p => p.doc).map(p => [p.doc, p]));
+  const lone = kind && kind !== "Checklist" ? [] : R("pre").filter(p => !p.doc && p.date >= from && p.date <= to && inM(p));   // checklists captured without a photo
+  const what = kind ? kind.toLowerCase() + "s" : "documents", per = `${fmt(from)}${to !== from ? " to " + fmt(to) : ""}`;
+  if (!L.length && !lone.length) { toast(`No ${what}${mc ? " for " + (mc === "-" ? "general" : mc) : ""} from ${per}.`); return; }
+  toast("Making the PDF…");
+  await new Promise((res, rej) => { if (window.PDFLib) return res(); const sc = document.createElement("script"); sc.src = "../lib/pdf-lib.min.js"; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
+  const { PDFDocument, StandardFonts, rgb } = window.PDFLib, pdf = await PDFDocument.create(), hv = await pdf.embedFont(StandardFonts.Helvetica), hb = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const ttl = `${kind ? kind + "s" : "Documents"}${mc ? " · " + (mc === "-" ? "General" : mc) : ""} – ${per}`; pdf.setTitle("TKR " + ttl); pdf.setAuthor("TKR Operations");
+  let logo = null; try { logo = await pdf.embedPng(await (await fetch("../icons/logo-96.png")).arrayBuffer()); } catch {}
+  const A4 = [595.28, 841.89], GOLD = rgb(0.83, 0.63, 0.16), INK = rgb(0.07, 0.07, 0.07), GREY = rgb(0.4, 0.4, 0.4), RED = rgb(0.6, 0.15, 0.13);
+  const ascii = t => String(t || "").replace(/[–—]/g, "-").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/·/g, "-").replace(/[^\x20-\x7E]/g, "");
+  const cut = (t, f, sz, w) => { t = ascii(t); while (t && f.widthOfTextAtSize(t, sz) > w) t = t.slice(0, -2); return t; };
+  const head = (p, t2) => { const [W, H] = [p.getWidth(), p.getHeight()]; p.drawRectangle({ x: 0, y: H - 72, width: W, height: 72, color: INK }); p.drawRectangle({ x: 0, y: H - 76, width: W, height: 4, color: GOLD }); if (logo) p.drawImage(logo, { x: 28, y: H - 62, width: 50, height: 50 });
+    p.drawText("TKR OPERATIONS - THARISA MINE", { x: 90, y: H - 27, size: 9, font: hb, color: GOLD }); p.drawText(cut(t2, hb, 15, W - 120), { x: 90, y: H - 47, size: 15, font: hb, color: rgb(1, 1, 1) }); };
+  let pg = pdf.addPage(A4), y = 0; head(pg, ttl); y = A4[1] - 100;
+  const line = (t, f = hv, sz = 9, c = INK, x0 = 36) => { if (y < 50) { pg = pdf.addPage(A4); head(pg, ttl + " (continued)"); y = A4[1] - 100; } pg.drawText(cut(t, f, sz, A4[0] - x0 - 30), { x: x0, y, size: sz, font: f, color: c }); y -= sz + 5; };
+  const finds = p => preFinds(p).map(f => `${f.v === "NG" ? "NO GO" : "GO BUT"}: ${f.it[1]}`);
+  const data = [], skipped = [], notPdf = []; for (const x of L) { const v = await docData(x); if (!v) skipped.push(x); else if (/^data:image\/(jpeg|png)/.test(v) || /^data:application\/pdf/.test(v)) data.push([x, v]); else notPdf.push(x); }
+  line(`${L.length + lone.length} ${what} - downloaded ${fmt(today())} ${tOf(Date.now())}${me ? " by " + me.name : ""}`, hv, 9, GREY); y -= 6;
+  line("In this PDF", hb, 11); let n = 1; const idx = new Map();
+  for (const [x] of data) { const p = preOfDoc.get(x.id); idx.set(x.id, n); line(`${n++}. ${fmt(x.date).slice(0, 5)} ${x.shift || ""} - ${x.machine || "General"} - ${x.type}${p ? ` - ${preFinds(p).length ? preFinds(p).length + " deviation" + (preFinds(p).length === 1 ? "" : "s") : "all GO"}` : ""} - by ${x.by || "-"}`); }
+  for (const p of lone) line(`${n++}. ${fmt(p.date).slice(0, 5)} ${p.shift} - ${p.machine} - Pre-use checklist (no photo) - ${preFinds(p).length ? preFinds(p).length + " deviations" : "all GO"} - by ${p.by || "-"}`);
+  if (notPdf.length) { y -= 6; line("Not inside this PDF (Word or Excel - download from Documents)", hb, 10); for (const x of notPdf) line(`${fmt(x.date).slice(0, 5)} ${x.machine || "General"} - ${x.type} - ${x.name}`); }
+  if (skipped.length) { y -= 6; line("On another PC, not downloaded yet (open the app there with signal)", hb, 10, RED); for (const x of skipped) line(`${fmt(x.date).slice(0, 5)} ${x.machine || "General"} - ${x.type} - ${x.name}`); }
+  const info = (p, x0, yTop, W) => { const rows = [["Machine", p.machine], ["Date and shift", `${fmt(p.date)} ${p.shift}`], ["Checklist no.", p.no || "-"], ["Operator", p.operator || "-"], ["SMR", p.smr === "" || p.smr == null ? "-" : String(p.smr)], ["Captured by", `${p.by || "-"} ${tAt(p.at || p.editedAt)}`]];
+    let yy = yTop; for (const [k, v] of rows) { pg.drawText(k, { x: x0, y: yy, size: 9, font: hb, color: GREY }); pg.drawText(cut(v, hv, 9, W - 110), { x: x0 + 100, y: yy, size: 9, font: hv, color: INK }); yy -= 13; }
+    const F = finds(p); pg.drawText("Deviations", { x: x0, y: yy - 4, size: 10, font: hb, color: INK }); yy -= 18;
+    for (const f of (F.length ? F : ["None - all items GO"])) { pg.drawText(cut(f, hv, 9, W), { x: x0 + 8, y: yy, size: 9, font: hv, color: F.length ? RED : INK }); yy -= 12; }
+    pg.drawText("Comments", { x: x0, y: yy - 4, size: 10, font: hb, color: INK }); yy -= 18;
+    for (const c of [p.other && "Other: " + p.other, p.artisan && "Artisan: " + p.artisan].filter(Boolean).concat(p.other || p.artisan ? [] : ["None"])) { pg.drawText(cut(c, hv, 9, W), { x: x0 + 8, y: yy, size: 9, font: hv, color: INK }); yy -= 12; }
+    return yy; };
+  for (const [x, v] of data) { const p = preOfDoc.get(x.id), cap = `${idx.get(x.id)}. ${fmt(x.date)} ${x.shift || ""} - ${x.machine || "General"} - ${x.type} - uploaded ${tAt(x.at || x.editedAt)} by ${x.by || "-"}`;
+    const bytes = Uint8Array.from(atob(v.split(",")[1]), ch => ch.charCodeAt(0));
+    if (/^data:application\/pdf/.test(v)) { try { const src = await PDFDocument.load(bytes, { ignoreEncryption: true }); for (const q of await pdf.copyPages(src, src.getPageIndices())) pdf.addPage(q); } catch (er) { console.warn(er); } continue; }
+    const img = /^data:image\/png/.test(v) ? await pdf.embedPng(bytes) : await pdf.embedJpg(bytes), land = img.width > img.height, sz = land ? [A4[1], A4[0]] : A4; pg = pdf.addPage(sz);
+    pg.drawText(cut(cap, hb, 10, sz[0] - 60), { x: 30, y: sz[1] - 26, size: 10, font: hb, color: INK }); pg.drawRectangle({ x: 30, y: sz[1] - 34, width: sz[0] - 60, height: 1.5, color: GOLD });
+    let top = sz[1] - 50, left = 30, W = sz[0] - 60;
+    if (p) { if (land) { info(p, 30, top, 200); left = 250; W = sz[0] - 280; } else { top = info(p, 30, top, sz[0] - 60) - 8; } }
+    const H = top - 30, k = Math.min(W / img.width, H / img.height); pg.drawImage(img, { x: left + (W - img.width * k) / 2, y: 30 + (H - img.height * k) / 2, width: img.width * k, height: img.height * k }); }
+  for (const p of lone) { pg = pdf.addPage(A4); pg.drawText(cut(`${idx.size + lone.indexOf(p) + 1}. ${fmt(p.date)} ${p.shift} - ${p.machine} - Pre-use checklist (no photo)`, hb, 10, A4[0] - 60), { x: 30, y: A4[1] - 26, size: 10, font: hb, color: INK }); pg.drawRectangle({ x: 30, y: A4[1] - 34, width: A4[0] - 60, height: 1.5, color: GOLD }); info(p, 30, A4[1] - 50, A4[0] - 60); }
+  const blob = new Blob([await pdf.save()], { type: "application/pdf" }), { deliver } = await import("../lib/deliver.js");
+  deliver(blob, `TKR_${(kind || "Documents").replace(/\s+/g, "_")}${kind ? "s" : ""}${mc ? "_" + (mc === "-" ? "General" : mc) : ""}_${from}${to !== from ? "_to_" + to : ""}.pdf`); toast(`PDF ready: ${data.length + lone.length} ${what}.`); }
+const pdfBar = (mc = "", kind = "") => { const M = fleet().flatMap(([, L]) => L), f0 = fDay || month + "-01", t0 = fDay || (month === today().slice(0, 7) ? today() : monthEnd(month));
+  return `<section class="card lib-pdf"><div class="fstep">Download as one PDF</div><div class="row" style="gap:8px;flex-wrap:wrap;align-items:end">
+    <label>From <input type="date" id="rpFrom" value="${f0}" max="${today()}"></label><label>To <input type="date" id="rpTo" value="${t0}" max="${today()}"></label>
+    <label>Document <select id="rpKind"><option value="">All documents</option>${LIB_T.map(t => `<option ${t === kind ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+    <label>Machine <select id="rpM"><option value="">All machines</option>${M.map(m => `<option ${m === mc ? "selected" : ""}>${esc(m)}</option>`).join("")}<option value="-">General</option></select></label>
+    <button class="primary" data-rpdf="1">Download PDF</button></div></section>`; };
 function filesView0() {
-  /* month → day → machine → document, with a dashboard at the top for whatever is picked */
-  const M = fleet(), mon = R("doc").filter(x => x.date?.startsWith(month)); if (fDay && !fDay.startsWith(month)) fDay = "";
-  const base = fileList(true), L = base.filter(x => !fType || x.type === fType), cntIn = (A, t) => A.filter(x => x.type === t).length;
+  /* a library: month → day folders → machine folders → the documents, grouped by kind */
+  const mon = R("doc").filter(x => x.date?.startsWith(month)); if (fDay && !fDay.startsWith(month)) { fDay = ""; fMach = ""; } fType = "";
   const mb = `<div class="mbar"><button data-mnav="-1">‹</button><b>${monthName(month)}</b><button data-mnav="1" ${month >= today().slice(0, 7) ? "disabled" : ""}>›</button></div>`;
-  const tile = (l, n, s, on = false, data = "") => `<${data ? "button" : "div"} class="tile${on ? " fsel" : ""}" ${data}><div class="l">${l}</div><div class="n">${n}</div><div class="s">${s}</div></${data ? "button" : "div"}>`;
-  const where = `${fMach ? (fMach === "-" ? "General" : fMach) : "All machines"} · ${fDay ? dow(fDay) + " " + fmt(fDay) : monthName(month)}`;
-  const shown = DOC_TYPES.filter(t => ["Fleet report", "Job card", "Checklist", "Tally sheet"].includes(t) || cntIn(base, t));
-  const dash = `<section class="card fdash"><div class="row" style="justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px"><h2 style="margin:0">${esc(where)}</h2><span class="muted">${base.length} file${base.length === 1 ? "" : "s"} collected${fType ? " · showing " + esc(fType.toLowerCase()) + "s" : ""}</span></div>
-      <div class="tiles ctiles" style="margin-top:10px">${tile("All documents", base.length, "tap to show all", !fType, 'data-ft=""')}${shown.map(t => tile(t + "s", cntIn(base, t), fDay ? "this day" : "this month", fType === t, `data-ft="${esc(t)}"`)).join("")}</div></section>`;
-  const end = month === today().slice(0, 7) ? today() : monthEnd(month), days = []; for (let d = month + "-01"; d <= end; d = addDays(d, 1)) days.push(d);
-  const inM = x => !fMach || (fMach === "-" ? !x.machine : x.machine === fMach);
-  const dayStrip = `<section class="card"><div class="fstep">1 · Day</div><div class="fdays"><button class="sm${!fDay ? " primary" : ""}" data-fday="">Whole month <b>${mon.filter(inM).length}</b></button>${days.map(d => { const n = mon.filter(x => x.date === d && inM(x)).length; return `<button class="fdayb${fDay === d ? " on" : ""}${n ? " has" : ""}" data-fday="${d}"><small>${dow(d)}</small><b>${+d.slice(8)}</b><i>${n || ""}</i></button>`; }).join("")}</div></section>`;
-  const inD = x => !fDay || x.date === fDay, per = [...M.flatMap(([, ms]) => ms), "-"].map(m => [m, mon.filter(x => inD(x) && (m === "-" ? !x.machine : x.machine === m)).length]).filter(([m, n]) => m !== "-" || n);
-  const machStrip = `<section class="card"><div class="fstep">2 · Machine</div><div class="mchips" style="display:flex;flex-wrap:wrap;gap:6px"><button class="sm${!fMach ? " primary" : ""}" data-fm="">All machines</button>${per.map(([m, n]) => `<button class="sm${fMach === m ? " primary" : ""}${n ? "" : " ghost"}" data-fm="${esc(m)}">${m === "-" ? "General" : esc(m)} <b>${n}</b></button>`).join("")}</div></section>`;
-  const docStrip = `<section class="card fbar"><div class="fstep">3 · Documents</div><div class="row" style="gap:6px;flex-wrap:wrap"><button class="sm${!fType ? " primary" : ""}" data-ft="">All <b>${base.length}</b></button>${DOC_TYPES.map(t => `<button class="sm${fType === t ? " primary" : ""}${cntIn(base, t) ? "" : " ghost"}" data-ft="${esc(t)}">${t} <b>${cntIn(base, t)}</b></button>`).join("")}</div>
-      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;align-items:end;margin-top:12px"><label>Search <input id="fFind" type="search" value="${esc(fFind)}" placeholder="File name or who uploaded"></label><button data-fzip="1" ${L.length ? "" : "disabled"}>Download these (${L.length})</button></div></section>`;
-  const groups = DOC_TYPES.map(t => [t, L.filter(x => x.type === t)]).filter(([, A]) => A.length);
-  const row = x => `<div class="ri"><div class="rt"><b>${esc(x.machine || "General")} · ${esc(x.type)}</b><small>${esc(x.name)}${x.size ? " · " + sizeTxt(x.size) : ""}</small><small>${dow(x.date)} ${fmt(x.date)} · ${esc(x.shift || "")} shift · uploaded ${tAt(x.at || x.editedAt)} by <b>${esc(x.by || "-")}</b></small></div>
-        <div class="row" style="gap:6px;flex:none">${canOpen(x) ? `<button class="sm" data-dview="${x.id}">Open</button>` : ""}<button class="sm primary" data-ddl="${x.id}">Download</button>${me ? `<button class="sm ghost" data-ddel="${x.id}" aria-label="Delete">×</button>` : ""}</div></div>`;
-  const people = [...new Set(base.map(x => x.by || "-"))].sort((a, b) => base.filter(x => (x.by || "-") === b).length - base.filter(x => (x.by || "-") === a).length);
-  const whoCard = people.length ? `<section class="card"><h2 style="margin:0 0 8px">Who uploaded what · ${esc(where)}</h2><div style="overflow-x:auto"><table class="mini"><thead><tr><th>Person</th><th>Files</th>${DOC_TYPES.filter(t => cntIn(base, t)).map(t => `<th>${t}s</th>`).join("")}<th>Machines</th><th>First upload</th><th>Last upload</th></tr></thead><tbody>${people.map(pn => { const A = base.filter(x => (x.by || "-") === pn), T = A.map(x => x.at || x.editedAt || 0).filter(Boolean).sort((a, b) => a - b);
-      return `<tr><td><b>${esc(pn)}</b></td><td>${A.length}</td>${DOC_TYPES.filter(t => cntIn(base, t)).map(t => `<td>${cntIn(A, t) || "-"}</td>`).join("")}<td>${esc([...new Set(A.map(x => x.machine || "General"))].join(", "))}</td><td>${tAt(T[0])}</td><td>${tAt(T[T.length - 1])}</td></tr>`; }).join("")}</tbody></table></div></section>` : "";
-  return pageHead("Control room", "Documents", "Fleet reports, job cards, checklists and any other file, kept for each machine", me ? `<button class="primary" data-upload="${esc(fMach && fMach !== "-" ? fMach : "")}">+ Upload files</button>` : "",
-      me ? "Pick the month, then the day, then the machine, then the document." : "Pick the month, day, machine and document, then tap Download. Only controllers can upload.")
+  const q = fFind.trim().toLowerCase(), mName = m => m === "-" ? "General" : m, inM = (x, m) => m === "-" ? !x.machine : x.machine === m;
+  const row = x => `<div class="ri lib-file"><div class="lib-ic">${/^image\//.test(x.mime || "") ? "🖼" : "📄"}</div><div class="rt"><b>${esc(x.name)}</b><small>${esc(libT(x) === "Checklist" ? x.type : libT(x))}${q || !fMach ? " · " + esc(x.machine || "General") : ""}${q || !fDay ? ` · ${dow(x.date)} ${fmt(x.date)}` : ""} · ${esc(x.shift || "")} shift · uploaded ${tAt(x.at || x.editedAt)} by ${esc(x.by || "-")}${x.size ? " · " + sizeTxt(x.size) : ""}</small></div>
+      <div class="row" style="gap:6px;flex:none">${canOpen(x) ? `<button class="sm" data-dview="${x.id}">Open</button>` : ""}<button class="sm primary" data-ddl="${x.id}">Download</button>${me ? `<button class="sm ghost" data-ddel="${x.id}" aria-label="Delete">×</button>` : ""}</div></div>`;
+  const crumbs = `<nav class="lib-crumbs"><button data-lib="month">${monthName(month)}</button>${fDay ? `<span>›</span><button data-lib="day">${dow(fDay)} ${fmt(fDay)}</button>` : ""}${fDay && fMach ? `<span>›</span><b>${esc(mName(fMach))}</b>` : ""}</nav>`;
+  let scope = mon, title, body;
+  if (q) { scope = mon.filter(x => `${x.name} ${x.machine} ${x.type} ${x.by}`.toLowerCase().includes(q)); title = `Search: “${esc(fFind)}”`;
+    body = scope.length ? `<section class="card"><div class="res">${scope.sort((a, b) => b.date.localeCompare(a.date)).map(row).join("")}</div></section>` : `<p class="muted lib-empty">Nothing found in ${monthName(month)}.</p>`; }
+  else if (!fDay) { title = monthName(month);
+    const end = month === today().slice(0, 7) ? today() : monthEnd(month), days = []; for (let d = end; d >= month + "-01"; d = addDays(d, -1)) days.push(d);
+    body = `<div class="lib-grid">${days.map(d => { const A = mon.filter(x => x.date === d), ms = new Set(A.map(x => x.machine || "General"));
+      return `<button class="lib-folder${A.length ? "" : " empty"}" data-fday="${d}"><span class="lib-fi">📁</span><b>${dow(d)} ${fmt(d)}</b><small>${A.length ? `${A.length} file${A.length === 1 ? "" : "s"} · ${ms.size} machine${ms.size === 1 ? "" : "s"}` : "No files"}</small>${A.length ? `<small class="lib-k">${libSum(A)}</small>` : ""}</button>`; }).join("")}</div>`; }
+  else if (!fMach) { scope = mon.filter(x => x.date === fDay); title = `${dow(fDay)} ${fmt(fDay)}`;
+    const ms = [...fleet(fDay).flatMap(([, L]) => L), "-"].map(m => [m, scope.filter(x => inM(x, m))]).filter(([m, A]) => A.length || m !== "-");
+    ms.sort((a, b) => (b[1].length > 0) - (a[1].length > 0));
+    body = `<div class="lib-grid">${ms.map(([m, A]) => `<button class="lib-folder${A.length ? "" : " empty"}" data-fm="${esc(m)}"><span class="lib-fi">📁</span><b>${esc(mName(m))}</b><small>${A.length ? `${A.length} file${A.length === 1 ? "" : "s"}` : "No files"}</small>${A.length ? `<small class="lib-k">${libSum(A)}</small>` : ""}</button>`).join("")}</div>`; }
+  else { scope = mon.filter(x => x.date === fDay && inM(x, fMach)); title = `${esc(mName(fMach))} · ${dow(fDay)} ${fmt(fDay)}`;
+    body = LIB_T.map(t => { const A = scope.filter(x => libT(x) === t).sort((a, b) => (a.shift || "").localeCompare(b.shift || "")); return A.length ? `<section class="card lib-sec"><h3>${t}s <span class="muted">(${A.length})</span></h3><div class="res">${A.map(row).join("")}</div></section>` : ""; }).join("")
+      || `<p class="muted lib-empty">No files for ${esc(mName(fMach))} on this day.${me ? " Tap Upload files to add one." : ""}</p>`; }
+  const people = [...new Set(scope.map(x => x.by || "-"))];
+  const who = scope.length && !q ? `<details class="card lib-who"><summary>Uploaded by: ${people.map(pn => `${esc(pn)} (${scope.filter(x => (x.by || "-") === pn).length})`).join(", ")}</summary><div style="overflow-x:auto;margin-top:8px"><table class="mini"><thead><tr><th>Person</th><th>What</th><th>Machines</th><th>First upload</th><th>Last upload</th></tr></thead><tbody>${people.map(pn => { const A = scope.filter(x => (x.by || "-") === pn), T = A.map(x => x.at || x.editedAt || 0).filter(Boolean).sort((a, b) => a - b);
+      return `<tr><td><b>${esc(pn)}</b></td><td>${libSum(A)}</td><td>${esc([...new Set(A.map(x => x.machine || "General"))].join(", "))}</td><td>${tAt(T[0])}</td><td>${tAt(T[T.length - 1])}</td></tr>`; }).join("")}</tbody></table></div></details>` : "";
+  const head = `<div class="lib-head">${crumbs}<div class="lib-title"><h2>${title}</h2><span class="muted">${scope.length} file${scope.length === 1 ? "" : "s"}${scope.length ? " · " + libSum(scope) : ""}</span></div>
+    <div class="lib-tools"><input id="fFind" type="search" value="${esc(fFind)}" placeholder="Search file name or who uploaded"><button data-fzip="1" ${scope.length ? "" : "disabled"}>Download ${fDay ? (fMach ? "this machine's files" : "this day") : "this month"} (${scope.length})</button></div></div>`;
+  return pageHead("Control room", "Documents", "Every file, kept by date and machine", me ? `<button class="primary" data-upload="${esc(fMach && fMach !== "-" ? fMach : "")}">+ Upload files</button>` : "",
+      "Open a day, then a machine, to see its checklists, fleet reports and job cards.")
     + `<div class="mhead">${mb}</div>`
-    + `<div class="row" style="gap:6px;margin:0 0 12px"><button class="${fSub === "files" ? "primary" : ""}" data-fsub="files">Files</button><button class="${fSub === "miss" ? "primary" : ""}" data-fsub="miss">What's missing${(() => { const n = docGaps(month).flatMap(g => g.rows).filter(r => r.miss.length).length; return n ? ` (${n})` : ""; })()}</button></div>`
-    + (fSub === "miss" ? missingDocsView() : dupBanner() + chkAudit() + dash + whoCard + dayStrip + machStrip + docStrip
-    + (groups.map(([t, A]) => `<section class="card"><h3 style="margin:0 0 8px">${esc(t)}s <span class="muted">(${A.length})</span></h3><div class="res">${A.map(row).join("")}</div></section>`).join("")
-      || `<p class="muted" style="text-align:center;padding:24px 0">No ${fType ? esc(fType.toLowerCase()) + "s" : "files"} for ${esc(where)}.</p>`));
+    + `<div class="row" style="gap:6px;margin:0 0 12px"><button class="${fSub === "files" ? "primary" : ""}" data-fsub="files">Library</button><button class="${fSub === "miss" ? "primary" : ""}" data-fsub="miss">What's missing${(() => { const n = docGaps(month).flatMap(g => g.rows).filter(r => r.miss.length).length; return n ? ` (${n})` : ""; })()}</button></div>`
+    + (fSub === "miss" ? missingDocsView() : dupBanner() + head + body + who + pdfBar(fMach && fMach !== "-" ? fMach : ""));
 }
 async function downloadList(L, root) {
   if (L.length === 1) return downloadDoc(L[0].id);
@@ -1785,7 +1843,7 @@ async function clickH(ev) {
   const vb = ev.target.closest("[data-view],[data-unview]");
   if (ev.target.closest("[data-wbopen]")) { wbOpen = true; render(); return; }
   if (vb) { viewer = !!vb.dataset.view; if (!viewer) { pinFor = null; adminStep = ""; } render(); if (viewer) syncNow(false).then(() => { if (viewer && !me) render(); }); return; }
-  if (!me) { if (viewer) { if (sheetClick(ev, app)) return; const b = ev.target.closest("[data-sh],[data-wbm],[data-tab],[data-ddl],[data-dview],[data-dzip],[data-fzip],[data-mnav],[data-fsub],[data-fpick],[data-fm],[data-fday],[data-ft]"); if (!b) return; } }   // viewing only: nothing can be changed
+  if (!me) { if (viewer) { if (sheetClick(ev, app)) return; const b = ev.target.closest("[data-sh],[data-wbm],[data-tab],[data-ddl],[data-dview],[data-dzip],[data-fzip],[data-mnav],[data-fsub],[data-fpick],[data-fm],[data-fday],[data-ft],[data-lib],[data-rpdf]"); if (!b) return; } }   // viewing only: nothing can be changed
   const hb = ev.target.closest("[data-hcell]"); if (hb) { if (!me) return; cellMenu(hb); return; }
   if (sheetClick(ev, app)) return;
   const ne = ev.target.closest("[data-newev]"); if (ne) { openEv(evForm({}, ne.dataset.newev), "Log breakdown"); return; }
@@ -1831,11 +1889,13 @@ async function clickH(ev) {
   if (b.dataset.fpick !== undefined) { fPick = fPick === b.dataset.fpick ? "" : b.dataset.fpick; render(); return; }
   if (b.dataset.need) { if (!me) return; const L = needList(), t = b.dataset.need, nx = L.includes(t) ? L.filter(x => x !== t) : [...L, t]; if (!nx.length) { toast("Keep at least one document."); return; }
     await put({ id: "dneed", kind: "dneed", ym: "setup", list: NEED_ALL.filter(x => nx.includes(x)) }, `Documents needed per shift: ${nx.join(", ")}`); render(); return; }
-  if (b.dataset.fm !== undefined) { fMach = b.dataset.fm && fMach !== b.dataset.fm ? b.dataset.fm : ""; render(); return; }
-  if (b.dataset.fday !== undefined) { fDay = b.dataset.fday && fDay !== b.dataset.fday ? b.dataset.fday : ""; render(); return; }
+  if (b.dataset.fm !== undefined) { fMach = b.dataset.fm; if (tab === "files" && fSub === "files") window.scrollTo(0, 0); render(); return; }
+  if (b.dataset.fday !== undefined) { fDay = b.dataset.fday; fMach = ""; fFind = ""; render(); window.scrollTo(0, 0); return; }
+  if (b.dataset.lib) { if (b.dataset.lib === "month") fDay = ""; fMach = ""; fFind = ""; render(); return; }
   if (b.dataset.ft !== undefined) { fType = b.dataset.ft && fType !== b.dataset.ft ? b.dataset.ft : ""; render(); return; }
   if (b.dataset.fzip) { b.disabled = true; try { await downloadList(fileList(), `Control Room documents ${monthName(month)}${fMach ? " " + (fMach === "-" ? "General" : fMach) : ""}${fDay ? " " + fmt(fDay).replace(/\//g, "-") : ""}${fType ? " " + fType : ""}`); } catch (e) { console.warn(e); toast("The download couldn't be made."); } b.disabled = false; return; }
   if (b.dataset.dzip) { b.disabled = true; try { await downloadAll(b.dataset.dzip); } catch (e) { console.warn(e); toast("The download couldn't be made."); } b.disabled = false; return; }
+  if (b.dataset.rpdf) { b.disabled = true; try { await rangePdf($("rpFrom").value, $("rpTo").value, $("rpKind").value, $("rpM").value); } catch (e) { console.warn(e); toast("The PDF couldn't be made."); } b.disabled = false; return; }
   if (b.dataset.chkdel) { if (!me?.admin) return; const L = b.dataset.chkdel === "all" ? chkEmpty().map(c => c.k + "|" + c.id) : [b.dataset.chkdel];
     if (!confirm(`Delete ${L.length} checklist${L.length === 1 ? "" : "s"} with no deviations and no comments? Their photos go too.`)) return; await chkDelete(L); return; }
   if (b.dataset.ddel) { const r = recs.find(x => x.id === b.dataset.ddel); if (r && confirm(`Delete ${r.name}?`)) { await put({ ...r, deleted: true }, `Deleted document ${r.type} ${r.machine}`); if (r.machine && document.getElementById("evPanel") && tab !== "files") openEv(docsPanel(r.machine, r.date + "|" + r.shift), `${r.machine} · documents`); else closeEv(); render(); } return; }
