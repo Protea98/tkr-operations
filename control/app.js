@@ -316,6 +316,14 @@ function shiftEvents() {
       if (hrs.length) out.push({ sheet: { machine: m, type: t, hrs } }); } }
   return out;
 }
+/* main dashboard: checklists received this month for every machine (pre-use checklists captured or checklist files uploaded), one per shift */
+function chkMonthCard() { const m0 = today().slice(0, 7), now = Date.now(), { d: cd, sh: csh } = shiftNow(), M = fleet().flatMap(([, L]) => L), got = new Map();
+  for (const p of R("pre")) if (p.ym === m0 || p.date?.startsWith(m0)) got.set(`${p.machine}|${p.date}|${p.shift}`, 1);
+  for (const x of R("doc")) if (x.date?.startsWith(m0) && x.machine && /checklist/i.test(x.type || "")) got.set(`${x.machine}|${x.date}|${x.shift}`, 1);
+  const rows = M.map(m => { let due = 0, n = 0; for (let d = m0 + "-01"; d <= cd; d = addDays(d, 1)) for (const sh of ["Day", "Night"]) { if (shiftWin(d, sh)[0] > now) continue; const has = got.has(`${m}|${d}|${sh}`); if (offShift(m, d, sh) && !has) continue; due++; if (has) n++; } return { m, n, due }; });
+  const T = rows.reduce((a, r) => ({ n: a.n + r.n, due: a.due + r.due }), { n: 0, due: 0 }), pc = r => r.due ? Math.round(r.n / r.due * 100) : 0;
+  return `<section class="card chkm"><div class="row" style="justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px"><h2 style="margin:0">Checklists received · ${monthName(m0)}</h2><span class="muted"><b>${T.n}</b> of ${T.due} machine shifts so far (${pc(T)}%) · this shift counts once it has one</span></div>
+    <div class="chkm-grid">${rows.map(r => `<button class="chkm-t ${!r.due ? "" : pc(r) >= 90 ? "good" : pc(r) >= 60 ? "mid" : "low"}" data-tab="files" data-chkm="${esc(r.m)}"><b>${esc(r.m)}</b><span class="n">${r.n}<small>/${r.due}</small></span><i style="width:${pc(r)}%"></i><small>${r.due ? pc(r) + "% of shifts" : "not on site"}</small></button>`).join("")}</div></section>`; }
 function nowView() {
   const F = fleet(), ALL = F.flatMap(([, L]) => L).filter(m => !offNow(m)), nOff = F.flatMap(([, L]) => L).length - ALL.length, open = evs().filter(e => !e.end).sort((a, b) => toMs(a.start) - toMs(b.start));
   const { d: sd, sh: ssh } = shiftNow(), ssd = sd, sssh = ssh, shT = fleetSum(ALL, m => shiftSum(m, sd, ssh)), dayT = fleetSum(ALL, m => daySum(m, sd));
@@ -328,6 +336,7 @@ function nowView() {
       <div class="tile good"><div class="l">Working</div><div class="n">${cnt("OP")}<small>/${ALL.length}</small></div><div class="s">${cnt("SB") ? cnt("SB") + " refuelling" : "machines"}</div></div>
       <div class="tile ${cnt("BD") ? "alert" : ""}"><div class="l">Breakdown</div><div class="n">${cnt("BD")}</div><div class="s">now</div></div>
       <div class="tile"><div class="l">Maintenance</div><div class="n">${cnt("PM")}</div><div class="s">${nOff ? nOff + " not on site" : "now"}</div></div></div>`
+    + chkMonthCard()
     + `<div class="fleet">${F.map(([g, L]) => { const gT = fleetSum(L, m => shiftSum(m, sd, ssh)); return `<section class="grp"><h3>${esc(g)}<span>${L.every(offNow) ? "not on site" : `${L.filter(m => ["OP", "?"].includes(stateNow(m))).length}/${L.filter(m => !offNow(m)).length} working${L.some(m => stateNow(m) === "SB") ? ` · ${L.filter(m => stateNow(m) === "SB").length} refuelling` : ""} · ${pcOf(gT)}`}</span></h3><div class="mlist">${L.map(m => { const s0 = statusNow(m), st = stateNow(m), s = s0 && s0.type === st ? s0 : null; return `<div class="mach ${s ? s.type : st === "?" ? "UN" : st}"><b>${esc(m)}</b><small>${st === "OFF" ? "Not on site" : s ? `${TYPES[s.type]}${(() => { const k = downSince(m, s.type); return k ? ` since ${tOf(k)}${ymd(new Date(k)) !== today() ? " " + fmt(ymd(new Date(k))).slice(0, 5) : ""}` : ""; })()}` : st === "OP" ? "Operating" : st === "SB" ? "Refuelling" : st === "?" ? "Operational" : (TYPES[st] || st) + (() => { const k = ["BD", "PM"].includes(st) ? downSince(m, st) : null; return k ? ` since ${tOf(k)}${ymd(new Date(k)) !== today() ? " " + fmt(ymd(new Date(k))).slice(0, 5) : ""}` : ""; })()}</small>${st !== "OP" && st !== "?" && reasonNow(m) ? `<small class="why">${esc(reasonNow(m))}</small>` : ""}</div>`; }).join("")}</div>
         </section>`; }).join("")}</div>`
     + bdDayCard()

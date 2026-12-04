@@ -313,3 +313,9 @@ td.lt .pittick{display:flex!important;margin:4px 0 0;width:max-content}
 .lib-pdf label{display:flex;flex-direction:column;gap:4px;font-size:12px}
 .ro .lib-tools input,.ro .lib-pdf input{border:1px solid #3a3a3a!important;background:#151a1a!important}
 .lib-crumbs .lib-back{background:var(--gold);color:#111;text-decoration:none;border-radius:999px;padding:6px 14px;margin-right:6px;font-weight:700}
+/* dashboard: checklists received this month */
+.chkm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-top:10px}
+.chkm-t{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px 12px;border-radius:10px;text-align:left;font:inherit;cursor:pointer;overflow:hidden}
+.chkm-t b{font-size:13px}.chkm-t .n{font-size:26px;font-weight:800;line-height:1.1}.chkm-t .n small{font-size:14px;opacity:.6}.chkm-t>small{font-size:11px;opacity:.8}
+.chkm-t i{position:absolute;left:0;bottom:0;height:4px;background:var(--gold)}
+.chkm-t.good i{background:var(--ok)}.chkm-t.low i{background:var(--bad)}.chkm-t.low .n{color:var(--bad)}
