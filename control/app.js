@@ -839,10 +839,10 @@ async function savePre(f) { const E = f.elements, id = f.dataset.id || "pre_" + 
   const btn = f.querySelector("button.primary"); btn.disabled = true; btn.textContent = "Saving…"; let doc = old?.doc || "";
   const file = E.ph.files[0]; if (file) { try { const fp = await fpOf(file), same = sameDoc(fp, "", 0); if (same && await askSame(same, file) === "skip") throw "skip"; const data = await shrinkImg(file), fid = uid(), parts = Math.max(1, Math.ceil(data.length / 700000));
       for (let i = 0; i < parts; i++) await fileSet(`${fid}_${i}`, data.slice(i * 700000, (i + 1) * 700000));
-      doc = "doc_" + fid; await put({ id: doc, kind: "doc", ym: d.slice(0, 7), date: d, shift: sh, machine: mc, group: groupOf(mc), type: "Pre-use checklist", name: `Pre-use checklist ${mc} ${d} ${sh}.jpg`, mime: "image/jpeg", fid, parts, size: Math.round(data.length * 0.75), ...(fp ? { fp } : {}) }); }
+      doc = "doc_" + fid; await put({ id: doc, kind: "doc", at: Date.now(), ym: d.slice(0, 7), date: d, shift: sh, machine: mc, group: groupOf(mc), type: "Pre-use checklist", name: `Pre-use checklist ${mc} ${d} ${sh}.jpg`, mime: "image/jpeg", fid, parts, size: Math.round(data.length * 0.75), ...(fp ? { fp } : {}) }); }
     catch (e) { if (e !== "skip") { console.warn(e); toast("The photo couldn't be read. The checklist is saved without it."); } } }
   const F = Object.entries(items).map(([k, v]) => `${v === "NG" ? "NO GO" : "GO BUT"} ${PRE_BY[k][1]}`);
-  await put({ ...(old || {}), id, kind: "pre", ym: d.slice(0, 7), date: d, shift: sh, machine: mc, no: E.no.value.trim(), smr: smr === "" ? "" : +smr, operator: E.op.value.trim(), coy: E.coy.value.trim(), prev4: E.prev4.value, items, other: E.other.value.trim(), artisan: E.art.value.trim(), doc, closed: old?.closed || {} },
+  await put({ ...(old || {}), id, kind: "pre", at: old?.at || Date.now(), ym: d.slice(0, 7), date: d, shift: sh, machine: mc, no: E.no.value.trim(), smr: smr === "" ? "" : +smr, operator: E.op.value.trim(), coy: E.coy.value.trim(), prev4: E.prev4.value, items, other: E.other.value.trim(), artisan: E.art.value.trim(), doc, closed: old?.closed || {} },
     `Pre-use checklist ${mc} ${sh.toLowerCase()} shift ${fmt(d).slice(0, 5)}: ${F.length ? F.join(", ") : "all GO"}`);
   if (smr !== "") { const m0 = meterOf(d, mc, sh); if (m0.open === undefined || m0.open === "") await setMeter(mc, d, sh, "open", smr); }   // the SMR reading fills the opening hours when they are still empty
   closeEv(); preDay = d; preSh = sh; render(); toast(Object.entries(items).some(([k, v]) => v === "NG" && PRE_BY[k][2] === "A") ? `Saved. ${mc} has an A-hazard NO GO: it must not be used until fixed.` : "Checklist saved."); }
@@ -893,7 +893,7 @@ async function storeDocs(files, { m, t, d, sh, ev, by }) { let n = 0;
       let data = photo ? await shrinkImg(file).catch(() => "") : ""; const mime = data ? "image/jpeg" : (file.type || mimeOf(file.name)); if (!data) data = await dataUrlOf(new Blob([file], { type: mime }));
       const fp = await fpOf(file), same = sameDoc(fp, file.name, Math.round(data.length * 0.75)); if (same && await askSame(same, file) === "skip") continue;
       const fid = uid(), parts = Math.max(1, Math.ceil(data.length / 700000)); for (let i = 0; i < parts; i++) await fileSet(`${fid}_${i}`, data.slice(i * 700000, (i + 1) * 700000));
-      await put({ id: "doc_" + fid, kind: "doc", ym: d.slice(0, 7), date: d, shift: sh, machine: m, group: groupOf(m), type: t, name: data.startsWith("data:image/jpeg") && photo && !/\.jpe?g$/i.test(file.name) ? file.name.replace(/\.[^.]+$/, "") + ".jpg" : file.name, mime, fid, parts, size: Math.round(data.length * 0.75), ...(fp ? { fp } : {}), ...(ev ? { ev } : {}) }, `${t} uploaded for ${m} (${fmt(d).slice(0, 5)} ${sh})`, by); n++; }
+      await put({ id: "doc_" + fid, kind: "doc", at: Date.now(), ym: d.slice(0, 7), date: d, shift: sh, machine: m, group: groupOf(m), type: t, name: data.startsWith("data:image/jpeg") && photo && !/\.jpe?g$/i.test(file.name) ? file.name.replace(/\.[^.]+$/, "") + ".jpg" : file.name, mime, fid, parts, size: Math.round(data.length * 0.75), ...(fp ? { fp } : {}), ...(ev ? { ev } : {}) }, `${t} uploaded for ${m} (${fmt(d).slice(0, 5)} ${sh})`, by); n++; }
     catch (e) { console.warn(e); toast(file.name + " couldn't be read."); } }
   return n; }
 const shOf = ms => { const h = new Date(ms).getHours(); return h >= 6 && h < 18 ? "Day" : "Night"; };
@@ -1596,8 +1596,10 @@ async function shrinkImg(file) {
 /* same document for the same machine, day, shift and type uploaded again: show what is different and let them choose */
 /* identical files: every upload gets a fingerprint of its bytes. Files from before the fingerprint match on the same name and size */
 const fpOf = async file => { try { const h = await crypto.subtle.digest("SHA-256", await file.arrayBuffer()); return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, "0")).join(""); } catch { return ""; } };
-const sameDoc = (fp, name, size) => R("doc").find(x => (fp && x.fp === fp) || (!x.fp && x.name === name && size && Math.abs((x.size || 0) - size) < 2));
-function dupGroups() { const G = new Map(); for (const x of R("doc")) { const k = x.fp || `${x.name}|${x.size}`; G.set(k, [...(G.get(k) || []), x]); } return [...G.values()].filter(A => A.length > 1); }
+const sameDoc = (fp, name, size) => R("doc").find(x => fp && x.fp === fp);
+/* only files uploaded with a fingerprint (from 04/12/2026) are compared, and two records pointing at the one stored file are not copies */
+function dupGroups() { const G = new Map(); for (const x of R("doc")) if (x.fp) G.set(x.fp, [...(G.get(x.fp) || []), x]);
+  return [...G.values()].filter(A => new Set(A.map(x => x.fid)).size > 1).map(A => A.sort((a, b) => (a.editedAt || 0) - (b.editedAt || 0))); }
 function askSame(old, file) {
   return new Promise(res => { document.querySelector(".ccdone")?.remove(); const d = document.createElement("div"); d.className = "ccdone"; d.setAttribute("role", "alertdialog");
     d.innerHTML = `<div style="max-width:460px;text-align:left"><div class="big" style="font-size:20px;color:var(--bad)">This exact file is already uploaded</div>
@@ -1630,7 +1632,7 @@ async function saveDocs(f) {
       if (old) { const a = await askDup(old, file, sizeNew); if (a === "skip") continue; if (a === "replace") replace = old; }
       const fid = uid(), parts = Math.max(1, Math.ceil(data.length / 700000));
       for (let i = 0; i < parts; i++) await fileSet(`${fid}_${i}`, data.slice(i * 700000, (i + 1) * 700000));
-      await put({ id: "doc_" + fid, kind: "doc", ym: d.slice(0, 7), date: d, shift: sh, machine: m, group: m ? groupOf(m) : "", type: t, name: data.startsWith("data:image/jpeg") && photo && !/\.jpe?g$/i.test(file.name) ? file.name.replace(/\.[^.]+$/, "") + ".jpg" : file.name, mime, fid, parts, size: sizeNew, ...(fp ? { fp } : {}), ...(evLink ? { ev: evLink } : {}), ...(replace ? { replaces: replace.name } : {}) }, `${replace ? "Replaced document" : "Document"}: ${t} for ${m || "general"} (${fmt(d).slice(0, 5)} ${sh})`); n++; if (replace) await put({ ...replace, deleted: true }); }
+      await put({ id: "doc_" + fid, kind: "doc", at: Date.now(), ym: d.slice(0, 7), date: d, shift: sh, machine: m, group: m ? groupOf(m) : "", type: t, name: data.startsWith("data:image/jpeg") && photo && !/\.jpe?g$/i.test(file.name) ? file.name.replace(/\.[^.]+$/, "") + ".jpg" : file.name, mime, fid, parts, size: sizeNew, ...(fp ? { fp } : {}), ...(evLink ? { ev: evLink } : {}), ...(replace ? { replaces: replace.name } : {}) }, `${replace ? "Replaced document" : "Document"}: ${t} for ${m || "general"} (${fmt(d).slice(0, 5)} ${sh})`); n++; if (replace) await put({ ...replace, deleted: true }); }
     catch (e) { console.warn(e); toast(file.name + " couldn't be read."); } }
   if (m && tab !== "files") openEv(docsPanel(m, d + "|" + sh), `${m} · documents`); else closeEv(); render(); toast(`${n} document${n === 1 ? "" : "s"} saved${navigator.onLine ? "" : " on this PC. They send when there is signal"}.`);
 }
@@ -1681,7 +1683,7 @@ function missingDocsView() {
 function filesView() { return `<div class="openers">${sheet("checks", "Data and documents checklist", checklist(today()), { icon: icon("docs"), sub: `${chkDone(today())} of ${CHECK.flatMap(([, i]) => i).length * COLS.length} ticked today` })}</div>` + filesView0(); }
 function dupBanner() { const G = dupGroups(); if (!G.length) return "";
   return `<section class="card" style="border:2px solid var(--bad)"><h2 style="margin:0 0 4px;color:var(--bad)">${G.length} identical file${G.length === 1 ? " was" : "s were"} uploaded more than once</h2><p class="muted" style="margin:0 0 10px">The same file is saved twice. Open them to check${me ? ", then delete the extra one" : ""}.</p>
-    <div class="res">${G.map(A => A.map((x, i) => `<div class="ri"><div class="rt"><b>${esc(x.machine || "General")} · ${esc(x.type)}${i ? ' <span style="color:var(--bad)">· copy</span>' : ""}</b><small>${esc(x.name)} · ${dow(x.date)} ${fmt(x.date)} ${esc(x.shift || "")} shift · by ${esc(x.by || "")}</small></div>
+    <div class="res">${G.map(A => A.map((x, i) => `<div class="ri"><div class="rt"><b>${esc(x.machine || "General")} · ${esc(x.type)}${i ? ' <span style="color:var(--bad)">· copy</span>' : ""}</b><small>${esc(x.name)} · ${dow(x.date)} ${fmt(x.date)} ${esc(x.shift || "")} shift</small><small>Uploaded ${tAt(x.at || x.editedAt)} by <b>${esc(x.by || "-")}</b></small></div>
       <div class="row" style="gap:6px;flex:none">${canOpen(x) ? `<button class="sm" data-dview="${x.id}">Open</button>` : ""}${me && i ? `<button class="sm ghost" data-ddel="${x.id}">Delete copy</button>` : ""}</div></div>`).join("")).join('<hr style="border:0;border-top:1px solid var(--line,#333);margin:4px 0">')}</div></section>`; }
 function filesView0() {
   /* month → day → machine → document, with a dashboard at the top for whatever is picked */
@@ -1701,13 +1703,16 @@ function filesView0() {
   const docStrip = `<section class="card fbar"><div class="fstep">3 · Documents</div><div class="row" style="gap:6px;flex-wrap:wrap"><button class="sm${!fType ? " primary" : ""}" data-ft="">All <b>${base.length}</b></button>${DOC_TYPES.map(t => `<button class="sm${fType === t ? " primary" : ""}${cntIn(base, t) ? "" : " ghost"}" data-ft="${esc(t)}">${t} <b>${cntIn(base, t)}</b></button>`).join("")}</div>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;align-items:end;margin-top:12px"><label>Search <input id="fFind" type="search" value="${esc(fFind)}" placeholder="File name or who uploaded"></label><button data-fzip="1" ${L.length ? "" : "disabled"}>Download these (${L.length})</button></div></section>`;
   const groups = DOC_TYPES.map(t => [t, L.filter(x => x.type === t)]).filter(([, A]) => A.length);
-  const row = x => `<div class="ri"><div class="rt"><b>${esc(x.machine || "General")} · ${esc(x.type)}</b><small>${esc(x.name)}${x.size ? " · " + sizeTxt(x.size) : ""}</small><small>${dow(x.date)} ${fmt(x.date)} · ${esc(x.shift || "")} shift · by ${esc(x.by || "")}</small></div>
+  const row = x => `<div class="ri"><div class="rt"><b>${esc(x.machine || "General")} · ${esc(x.type)}</b><small>${esc(x.name)}${x.size ? " · " + sizeTxt(x.size) : ""}</small><small>${dow(x.date)} ${fmt(x.date)} · ${esc(x.shift || "")} shift · uploaded ${tAt(x.at || x.editedAt)} by <b>${esc(x.by || "-")}</b></small></div>
         <div class="row" style="gap:6px;flex:none">${canOpen(x) ? `<button class="sm" data-dview="${x.id}">Open</button>` : ""}<button class="sm primary" data-ddl="${x.id}">Download</button>${me ? `<button class="sm ghost" data-ddel="${x.id}" aria-label="Delete">×</button>` : ""}</div></div>`;
+  const people = [...new Set(base.map(x => x.by || "-"))].sort((a, b) => base.filter(x => (x.by || "-") === b).length - base.filter(x => (x.by || "-") === a).length);
+  const whoCard = people.length ? `<section class="card"><h2 style="margin:0 0 8px">Who uploaded what · ${esc(where)}</h2><div style="overflow-x:auto"><table class="mini"><thead><tr><th>Person</th><th>Files</th>${DOC_TYPES.filter(t => cntIn(base, t)).map(t => `<th>${t}s</th>`).join("")}<th>Machines</th><th>First upload</th><th>Last upload</th></tr></thead><tbody>${people.map(pn => { const A = base.filter(x => (x.by || "-") === pn), T = A.map(x => x.at || x.editedAt || 0).filter(Boolean).sort((a, b) => a - b);
+      return `<tr><td><b>${esc(pn)}</b></td><td>${A.length}</td>${DOC_TYPES.filter(t => cntIn(base, t)).map(t => `<td>${cntIn(A, t) || "-"}</td>`).join("")}<td>${esc([...new Set(A.map(x => x.machine || "General"))].join(", "))}</td><td>${tAt(T[0])}</td><td>${tAt(T[T.length - 1])}</td></tr>`; }).join("")}</tbody></table></div></section>` : "";
   return pageHead("Control room", "Documents", "Fleet reports, job cards, checklists and any other file, kept for each machine", me ? `<button class="primary" data-upload="${esc(fMach && fMach !== "-" ? fMach : "")}">+ Upload files</button>` : "",
       me ? "Pick the month, then the day, then the machine, then the document." : "Pick the month, day, machine and document, then tap Download. Only controllers can upload.")
     + `<div class="mhead">${mb}</div>`
     + `<div class="row" style="gap:6px;margin:0 0 12px"><button class="${fSub === "files" ? "primary" : ""}" data-fsub="files">Files</button><button class="${fSub === "miss" ? "primary" : ""}" data-fsub="miss">What's missing${(() => { const n = docGaps(month).flatMap(g => g.rows).filter(r => r.miss.length).length; return n ? ` (${n})` : ""; })()}</button></div>`
-    + (fSub === "miss" ? missingDocsView() : dupBanner() + chkAudit() + dash + dayStrip + machStrip + docStrip
+    + (fSub === "miss" ? missingDocsView() : dupBanner() + chkAudit() + dash + whoCard + dayStrip + machStrip + docStrip
     + (groups.map(([t, A]) => `<section class="card"><h3 style="margin:0 0 8px">${esc(t)}s <span class="muted">(${A.length})</span></h3><div class="res">${A.map(row).join("")}</div></section>`).join("")
       || `<p class="muted" style="text-align:center;padding:24px 0">No ${fType ? esc(fType.toLowerCase()) + "s" : "files"} for ${esc(where)}.</p>`));
 }
