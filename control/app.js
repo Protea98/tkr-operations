@@ -777,6 +777,26 @@ function preStats(from, to) { const S = {}; for (const mc of preRB()) S[mc] = { 
     for (const mc of preDue(d, sh)) { S[mc] = S[mc] || { due: 0, got: 0 }; S[mc].due++; if (got.has(mc)) S[mc].got++; } }
   return S; }
 const pcTxt = (a, b) => b ? Math.round(a / b * 100) + "%" : "-";
+/* checklist check: pre-use checklists saved with no deviations and no comments, and checklist files with nothing captured from them */
+const tAt = ms => ms ? `${dow(ymd(new Date(ms)))} ${fmt(ymd(new Date(ms)))} ${tOf(ms)}` : "-";
+const dlsOf = id => R("log").filter(l => l.doc === id).sort((a, b) => a.at - b.at);
+function chkEmpty() { const P = R("pre"), linked = new Set(P.map(p => p.doc).filter(Boolean)), out = [];
+  for (const p of P) if (!preFinds(p).length && !p.other && !p.artisan) out.push({ k: "pre", id: p.id, doc: p.doc || "", m: p.machine || "", d: p.date, sh: p.shift, at: p.at || p.editedAt, by: p.by || "", dev: false, com: false, extra: [p.no && "checklist no.", p.operator && "operator", p.smr !== "" && p.smr != null && "SMR"].filter(Boolean) });
+  for (const x of R("doc")) if (/checklist/i.test(x.type || "") && !linked.has(x.id)) out.push({ k: "doc", id: x.id, doc: x.id, m: x.machine || "", d: x.date, sh: x.shift, at: x.at || x.editedAt, by: x.by || "", dev: false, com: false, extra: [], file: x.name });
+  return out.sort((a, b) => (b.at || 0) - (a.at || 0)); }
+function chkAudit() { const L = chkEmpty(); if (!L.length) return "";
+  return `<section class="card" style="border:2px solid var(--bad)"><div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h2 style="margin:0;color:var(--bad)">${L.length} checklist${L.length === 1 ? "" : "s"} with no deviations and no comments</h2>${me?.admin ? `<button class="danger" data-chkdel="all">Delete all ${L.length}</button>` : ""}</div>
+    <p class="muted" style="margin:4px 0 10px">Saved without any GO BUT / NO GO ticked and without comments, or uploaded as a file with nothing captured from it.</p>
+    <div style="overflow-x:auto"><table class="mini"><thead><tr><th>Machine</th><th>Shift</th><th>Uploaded</th><th>By</th><th>Deviations</th><th>Comments</th><th>Downloaded / opened</th><th></th></tr></thead><tbody>${L.map(c => { const D = c.doc ? dlsOf(c.doc) : [];
+      return `<tr><td>${c.m ? esc(c.m) : '<b style="color:var(--bad)">No machine selected</b>'}</td><td>${fmt(c.d).slice(0, 5)} ${esc(c.sh || "")}</td><td>${tAt(c.at)}</td><td>${esc(c.by)}</td>
+        <td style="color:var(--bad)">${c.k === "doc" ? "None captured (file only)" : "None ticked"}</td><td style="color:var(--bad)">None</td>
+        <td>${D.length ? D.map(l => `${tAt(l.at)} · ${esc(l.by || "")}`).join("<br>") : "-"}</td>
+        <td style="white-space:nowrap">${c.doc ? `<button class="sm ghost" data-dview="${esc(c.doc)}">Photo</button>` : ""}${me?.admin ? ` <button class="sm ghost" data-chkdel="${esc(c.k + "|" + c.id)}">Delete</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div></section>`; }
+async function chkDelete(keys) { let n = 0;
+  for (const k of keys) { const [kind, id] = k.split("|"), r = recs.find(x => x.id === id && !x.deleted); if (!r) continue;
+    await put({ ...r, deleted: true }, `Deleted empty checklist: ${r.machine || "no machine"} ${fmt(r.date).slice(0, 5)} ${r.shift || ""} (uploaded ${tAt(r.at || r.editedAt)} by ${r.by || "-"})`); n++;
+    if (kind === "pre" && r.doc) { const d = recs.find(x => x.id === r.doc && !x.deleted); if (d) await put({ ...d, deleted: true }); } }
+  syncSoon(); render(); toast(`${n} empty checklist${n === 1 ? "" : "s"} deleted.`); }
 function preView() { const { d: d0, sh: s0 } = shiftNow(); const d = preDay || d0, sh = preSh || s0, L = preOf(d, sh), due = preDue(d, sh), got = new Set(L.map(p => p.machine)), miss = due.filter(m => !got.has(m)), OP = preOpen(), now = Date.now();
   const wk = preStats(addDays(today(), -6), today()), mo = preStats(today().slice(0, 8) + "01", today()), tot = S => Object.values(S).reduce((a, x) => ({ due: a.due + x.due, got: a.got + x.got }), { due: 0, got: 0 });
   const rep = {}; for (const p of R("pre").filter(p => p.date >= addDays(today(), -6))) for (const f of preFinds(p)) { const k = p.machine + "|" + f.k; rep[k] = (rep[k] || 0) + 1; }
@@ -790,6 +810,7 @@ function preView() { const { d: d0, sh: s0 } = shiftNow(); const d = preDay || d
       <div class="tile ${OP.some(f => f.it[2] === "A" && f.v === "NG") ? "alert" : ""}"><div class="l">A-hazard NO GO open</div><div class="n">${OP.filter(f => f.it[2] === "A" && f.v === "NG").length}</div><div class="s">machine must not be used</div></div>
       <div class="tile"><div class="l">GO BUT / B open</div><div class="n">${OP.filter(f => !(f.it[2] === "A" && f.v === "NG")).length}</div><div class="s">${OP.filter(f => f.it[2] === "B" && (now - preWhen(f.p)) > 48 * 36e5).length} past 48 hours</div></div>
       <div class="tile good"><div class="l">Completion</div><div class="n">${pcTxt(tot(wk).got, tot(wk).due)}</div><div class="s">last 7 days · month ${pcTxt(tot(mo).got, tot(mo).due)}</div></div></div>`
+    + chkAudit()
     + `<section class="card"><h3>${sh} shift ${fmt(d)}</h3><table class="mini"><thead><tr><th>Machine</th><th>Checklist</th><th>Operator</th><th>SMR</th><th>SMR vs opening hrs</th><th>Findings</th><th></th></tr></thead><tbody>${due.concat(L.map(p => p.machine).filter(m => !due.includes(m))).map(mc => { const p = L.find(x => x.machine === mc);
       if (!p) return `<tr><td>${esc(mc)}</td><td colspan="5" style="color:#c0392b"><b>Missing</b></td><td><button class="sm" data-precap="${esc(mc)}">Capture</button></td></tr>`;
       const F = preFinds(p), ck = preSmrCheck(p); return `<tr><td>${esc(mc)}</td><td>${esc(p.no || "-")}</td><td>${esc(p.operator || "-")}</td><td>${p.smr === "" || p.smr == null ? "-" : mtxt(p.smr)}</td><td${ck && ck !== "matches" ? ' style="color:#c0392b"' : ""}>${ck || "-"}</td><td>${F.length ? F.map(f => `<span class="pf ${f.v === "NG" && f.it[2] === "A" ? "bad" : "warn"}">${f.v === "NG" ? "NO GO" : "GO BUT"}: ${esc(f.it[1])}</span>`).join(" ") : "All GO"}${p.other ? `<br><small>Other: ${esc(p.other)}</small>` : ""}</td><td>${p.doc ? `<button class="sm ghost" data-dview="${esc(p.doc)}">Photo</button>` : ""} <button class="sm ghost" data-precap="${esc(mc)}" data-preid="${esc(p.id)}">Edit</button></td></tr>`; }).join("") || `<tr><td colspan="7">-</td></tr>`}</tbody></table></section>`
@@ -1686,7 +1707,7 @@ function filesView0() {
       me ? "Pick the month, then the day, then the machine, then the document." : "Pick the month, day, machine and document, then tap Download. Only controllers can upload.")
     + `<div class="mhead">${mb}</div>`
     + `<div class="row" style="gap:6px;margin:0 0 12px"><button class="${fSub === "files" ? "primary" : ""}" data-fsub="files">Files</button><button class="${fSub === "miss" ? "primary" : ""}" data-fsub="miss">What's missing${(() => { const n = docGaps(month).flatMap(g => g.rows).filter(r => r.miss.length).length; return n ? ` (${n})` : ""; })()}</button></div>`
-    + (fSub === "miss" ? missingDocsView() : dupBanner() + dash + dayStrip + machStrip + docStrip
+    + (fSub === "miss" ? missingDocsView() : dupBanner() + chkAudit() + dash + dayStrip + machStrip + docStrip
     + (groups.map(([t, A]) => `<section class="card"><h3 style="margin:0 0 8px">${esc(t)}s <span class="muted">(${A.length})</span></h3><div class="res">${A.map(row).join("")}</div></section>`).join("")
       || `<p class="muted" style="text-align:center;padding:24px 0">No ${fType ? esc(fType.toLowerCase()) + "s" : "files"} for ${esc(where)}.</p>`));
 }
@@ -1694,22 +1715,23 @@ async function downloadList(L, root) {
   if (L.length === 1) return downloadDoc(L[0].id);
   await new Promise((res, rej) => { if (window.JSZip) return res(); const s = document.createElement("script"); s.src = "../lib/jszip.min.js"; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
   const zip = new window.JSZip(); let n = 0, skip = 0;
-  for (const r of L) { const d = await docData(r); if (!d) { skip++; continue; } zip.file(`${root}/${r.machine || "General"}/${docName(r)}`, d.split(",")[1], { base64: true }); n++; }
+  for (const r of L) { const d = await docData(r); if (!d) { skip++; continue; } dlLog(r, "Downloaded"); zip.file(`${root}/${r.machine || "General"}/${docName(r)}`, d.split(",")[1], { base64: true }); n++; }
   if (!n) { toast("These files aren't on this device yet. Try again with signal."); return; }
   const { deliver } = await import("../lib/deliver.js"); deliver(await zip.generateAsync({ type: "blob" }), `${root.replace(/\s+/g, "_")}.zip`);
   toast(`${n} file${n === 1 ? "" : "s"} downloaded${skip ? ` · ${skip} not on this device yet` : ""}.`); }
-async function downloadDoc(id) { const r = recs.find(x => x.id === id); if (!r) return; const d = await docData(r); if (!d) { toast(navigator.onLine ? "This document hasn't reached the TKR app yet." : "This document is on another PC. Try again with signal."); return; }
+const dlLog = (r, how) => { if (!me && !viewer) return; put({ id: "log_" + uid(), kind: "log", ym: today().slice(0, 7), date: today(), at: Date.now(), doc: r.id, what: `${how} ${r.type || "document"} ${r.machine || ""} ${fmt(r.date).slice(0, 5)} ${r.shift || ""}`.replace(/\s+/g, " ").trim() }).catch(() => {}); };
+async function downloadDoc(id) { const r = recs.find(x => x.id === id); if (!r) return; dlLog(r, "Downloaded"); const d = await docData(r); if (!d) { toast(navigator.onLine ? "This document hasn't reached the TKR app yet." : "This document is on another PC. Try again with signal."); return; }
   const { deliver } = await import("../lib/deliver.js"); deliver(await (await fetch(d)).blob(), docName(r)); }
 async function downloadAll(m) {
   const L = docsOf(m).filter(x => x.kind === "doc" && x.date.startsWith(month)); if (!L.length) { toast("No documents for " + m + " this month yet."); return; }
   await new Promise((res, rej) => { if (window.JSZip) return res(); const s = document.createElement("script"); s.src = "../lib/jszip.min.js"; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
   const zip = new window.JSZip(), root = `${m} documents ${monthName(month)}`; let n = 0, skip = 0;
-  for (const r of L) { const d = await docData(r); if (!d) { skip++; continue; } zip.file(`${root}/${r.date} ${r.shift}/${docName(r)}`, d.split(",")[1], { base64: true }); n++; }
+  for (const r of L) { const d = await docData(r); if (!d) { skip++; continue; } dlLog(r, "Downloaded"); zip.file(`${root}/${r.date} ${r.shift}/${docName(r)}`, d.split(",")[1], { base64: true }); n++; }
   if (!n) { toast("These documents are on another PC. Try again with signal."); return; }
   const { deliver } = await import("../lib/deliver.js"); deliver(await zip.generateAsync({ type: "blob" }), `${root.replace(/\s+/g, "_")}.zip`);
   toast(`${n} document${n === 1 ? "" : "s"} downloaded${skip ? ` · ${skip} not on this PC yet` : ""}.`); }
 async function viewDoc(id) {
-  const r = recs.find(x => x.id === id); if (!r) return; if (!canOpen(r)) return downloadDoc(id); let parts = [];
+  const r = recs.find(x => x.id === id); if (!r) return; dlLog(r, "Opened"); if (!canOpen(r)) return downloadDoc(id); let parts = [];
   for (let i = 0; i < (r.parts || 1); i++) { let p = await fileGet(`${r.fid}_${i}`);
     if (!p) { if (!navigator.onLine) { toast("This document is on another PC. Open it when there is signal."); return; }
       try { await fire(); const x = await fb.getDoc(fb.doc(fb.db, "ctrl", `file_${r.fid}_${i}`)); p = x.exists() ? x.data().data : ""; if (p) await fileSet(`${r.fid}_${i}`, p); } catch (e) { console.warn(e); } }
@@ -1809,6 +1831,8 @@ async function clickH(ev) {
   if (b.dataset.ft !== undefined) { fType = b.dataset.ft && fType !== b.dataset.ft ? b.dataset.ft : ""; render(); return; }
   if (b.dataset.fzip) { b.disabled = true; try { await downloadList(fileList(), `Control Room documents ${monthName(month)}${fMach ? " " + (fMach === "-" ? "General" : fMach) : ""}${fDay ? " " + fmt(fDay).replace(/\//g, "-") : ""}${fType ? " " + fType : ""}`); } catch (e) { console.warn(e); toast("The download couldn't be made."); } b.disabled = false; return; }
   if (b.dataset.dzip) { b.disabled = true; try { await downloadAll(b.dataset.dzip); } catch (e) { console.warn(e); toast("The download couldn't be made."); } b.disabled = false; return; }
+  if (b.dataset.chkdel) { if (!me?.admin) return; const L = b.dataset.chkdel === "all" ? chkEmpty().map(c => c.k + "|" + c.id) : [b.dataset.chkdel];
+    if (!confirm(`Delete ${L.length} checklist${L.length === 1 ? "" : "s"} with no deviations and no comments? Their photos go too.`)) return; await chkDelete(L); return; }
   if (b.dataset.ddel) { const r = recs.find(x => x.id === b.dataset.ddel); if (r && confirm(`Delete ${r.name}?`)) { await put({ ...r, deleted: true }, `Deleted document ${r.type} ${r.machine}`); if (r.machine && document.getElementById("evPanel") && tab !== "files") openEv(docsPanel(r.machine, r.date + "|" + r.shift), `${r.machine} · documents`); else closeEv(); render(); } return; }
   if (b.dataset.addmg) { openEv(machForm(+b.dataset.addmg, "add"), "Add a machine"); return; }
   if (b.dataset.sitemg) { openEv(siteForm(+b.dataset.sitemg), "On site / not on site"); return; }
