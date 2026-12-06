@@ -347,6 +347,7 @@ function dashDayView(d) {
       <div class="tile"><div class="l">Maintenance</div><div class="n">${hm(T.PM)}</div><div class="s">planned maintenance hours</div></div>
       <div class="tile"><div class="l">Documents</div><div class="n">${docs.length}</div><div class="s">${docs.filter(x => x.type === "Job card").length} job cards · ${chk.size} checklists</div></div></div>`
     + `<section class="card"><div style="overflow-x:auto"><table class="mini"><thead><tr><th>Machine</th><th>Day shift</th><th>Checklist</th><th>Night shift</th><th>Checklist</th></tr></thead><tbody>${F.map(([g, L]) => `<tr><td colspan="5" style="background:#262626;color:var(--gold);font-weight:700">${esc(g)}</td></tr>` + L.map(mc => `<tr><td><b>${esc(mc)}</b></td>${cell(mc, "Day")}${cell(mc, "Night")}</tr>`).join("")).join("")}</tbody></table></div></section>`
+    + hourBoard(d, "Day") + hourBoard(d, "Night")
     + bdDayCard(d); }
 function nowView() {
   const F = fleet(), ALL = F.flatMap(([, L]) => L).filter(m => !offNow(m)), nOff = F.flatMap(([, L]) => L).length - ALL.length, open = evs().filter(e => !e.end).sort((a, b) => toMs(a.start) - toMs(b.start));
@@ -376,8 +377,8 @@ function nowView() {
     + workbookSection();
 }
 /* this shift hour by hour: one big block per hour per machine, easy to read on a phone */
-function hourBoard() {
-  const { d, sh } = shiftNow(), H = HRS(sh), now = Date.now(), lab = h => pad(h % 24);
+function hourBoard(d0, sh0) {
+  const { d, sh } = d0 ? { d: d0, sh: sh0 } : shiftNow(), H = HRS(sh), now = Date.now(), lab = h => pad(h % 24);
   const cell = (mc, h, prev) => { const a = hStart(d, h), v = a <= now ? cellVal(d, mc, h) : "", cur = a <= now && now < a + 36e5;
     if (!v || v === "OFF") return `<div class="hb ${v || "fut"}${cur ? " now" : ""}"><i>${lab(h)}</i><b>${v || ""}</b></div>`;
     const q = hourParts(mc, d, h, v, prev), dn = q.BD + q.PM, t = dn >= q.len - 1 / 120 ? (q.BD >= q.PM ? "BD" : "PM") : dn > 0 ? "MIX" : v === "SB" ? "SB" : "OP";
@@ -396,9 +397,11 @@ function hourBoard() {
     const lbl2 = spl ? `${t === "SB" ? "RF" : "OP"} ${tOf(spl.at)}` : lbl;
     const bg = stops.length ? `style="background:linear-gradient(to right,${stops.join(",")})"` : "";
     return `<div class="hb ${t}${t === "MIX" ? " " + dt : ""}${cur ? " now" : ""}" ${bg} title="${lab(h)}:00–${lab(h + 1)}:00 · ${dn ? `${dt === "BD" ? "breakdown" : "maintenance"} ${hm(dn)} of ${hm(q.len)}` : v === "SB" ? "refuelling" : "operating"}"><i>${lab(h)}</i><b>${lbl2}</b></div>`; };
-  return `<section class="hboard"><div class="hbhead"><h2 class="sect" style="margin:0">This shift hour by hour</h2><span class="muted">${sh} shift ${sh === "Day" ? "06:00 – 18:00" : "18:00 – 06:00"} · ${fmt(d)}</span>
+  return `<section class="hboard"><div class="hbhead"><h2 class="sect" style="margin:0">${d0 ? sh + " shift" : "This shift"} hour by hour</h2><span class="muted">${sh} shift ${sh === "Day" ? "06:00 – 18:00" : "18:00 – 06:00"} · ${fmt(d)}</span>
       <span class="hbkey"><span class="hb OP"><b>OP</b></span> Operating <span class="hb BD"><b>BD</b></span> Breakdown <span class="hb PM"><b>PM</b></span> Planned maintenance <span class="hb OFF"><b>OFF</b></span> Not on site</span></div>
-    ${fleet().map(([g, L]) => `<div class="hbgrp"><h3>${esc(g)}</h3>${L.map(mc => { const st = stateNow(mc), why = st !== "OP" ? reasonNow(mc) : "";
+    ${fleet(d).map(([g, L]) => `<div class="hbgrp"><h3>${esc(g)}</h3>${L.map(mc => { if (d0) { const q = shiftSum(mc, d, sh), E = evsIn(mc, d, sh).filter(e => e.type === "BD" || e.type === "PM"), st = q.BD ? "BD" : q.PM ? "PM" : "OP";
+        return `<div class="hbrow"><div class="hbm"><b>${esc(mc)}</b>${isRB(mc) && areaOf(d, mc, sh) === "Pit project" ? `<span class="pittag">PIT</span>` : ""}<small class="${st}">${q.avail + q.down ? `avail ${hm(q.avail)}${q.BD ? " · BD " + hm(q.BD) : ""}${q.PM ? " · PM " + hm(q.PM) : ""}` : "-"}</small>${E.length ? `<small class="why">${esc([...new Set(E.map(e => e.reason).filter(Boolean))].join("; "))}</small>` : ""}${mdocBtns(mc, d, sh)}</div><div class="hbcells">${(() => { let prev = ""; return H.map(h => { const c = cell(mc, h, prev); prev = hStart(d, h) <= now ? cellVal(d, mc, h) : ""; return c; }).join(""); })()}</div></div>`; }
+      const st = stateNow(mc), why = st !== "OP" ? reasonNow(mc) : "";
       return `<div class="hbrow"><div class="hbm"><b>${esc(mc)}</b>${isRB(mc) && areaOf(d, mc, sh) === "Pit project" ? `<span class="pittag">PIT</span>` : ""}${svcFlag(mc) ? `<span class="svcdue">Service due ${pmText(mc)}</span>` : ""}<small class="${st === "?" ? "OP" : st}">${st === "?" ? "Operational" : st === "OP" ? "Operating" : st === "SB" ? "Refuelling" : st === "OFF" ? "Not on site" : TYPES[st] || st}</small>${why ? `<small class="why">${esc(why)}</small>` : ""}${mdocBtns(mc, d, sh)}</div><div class="hbcells">${(() => { let prev = ""; return H.map(h => { const c = cell(mc, h, prev); prev = hStart(d, h) <= now ? cellVal(d, mc, h) : ""; return c; }).join(""); })()}</div></div>`; }).join("")}</div>`).join("")}</section>`;
 }
 /* dashboard: a machine with a breakdown or planned maintenance this shift shows its job card, quotation and requisition to download (uploaded in Maintenance), or "none so far" */
@@ -940,7 +943,7 @@ function bdDayCard(d0) { const d = d0 || dayOfMs(Date.now()), E = mntEvents(d), 
     <table class="mini mnt"><thead><tr><th>Machine</th><th>Type</th><th>From – to</th><th>Reason</th>${MDOCS.map(t => `<th>${t}</th>`).join("")}</tr></thead><tbody>${E.map(e => { const D = mntDocs(e, d), a = toMs(e.start), sh = shOf(Math.max(a, hStart(d, 6)));
       return `<tr class="${e.type === "BD" ? "bad" : ""}"><td><b>${esc(e.machine)}</b></td><td>${e.type === "BD" ? "Breakdown" : "Planned maintenance"}</td><td>${fmt(e.start.slice(0, 10)).slice(0, 5)} ${hhmm(e.start)} – ${e.end ? hhmm(e.end) : "still down"}</td><td>${esc(e.reason || hrNote(e) || "-")}</td>
         ${MDOCS.map(t => { const X = D.filter(x => x.type === t); return `<td>${docBtn(X, t, "⬇")}${me ? `<button class="sm${t === "Job card" && !X.length ? " primary" : ""}" data-mntup="${esc(e.id)}|${t}|${d}|${sh}">+ ${t === "Job card" ? "job card" : t.toLowerCase()}</button>` : X.length ? "" : `<span class="muted">none so far</span>`}</td>`; }).join("")}</tr>`; }).join("")}${(() => { const used = new Set(E.flatMap(e => mntDocs(e, d).map(x => x.id))), F = R("doc").filter(x => MDOCS.includes(x.type) && x.date === d && !used.has(x.id)), M = [...new Set(F.map(x => x.machine))];   // documents for machines that kept working (no stop)
-      return M.map(m => `<tr><td><b>${esc(m)}</b></td><td>No stop</td><td>Operational</td><td>-</td>${MDOCS.map(t => `<td>${docBtn(F.filter(x => x.machine === m && x.type === t), t, "⬇")}</td>`).join("")}</tr>`).join(""); })() || (E.length ? "" : `<tr><td colspan="7" class="muted">No breakdowns or planned maintenance today.</td></tr>`)}</tbody></table>
+      return M.map(m => `<tr><td><b>${esc(m)}</b></td><td>No stop</td><td>Operational</td><td>-</td>${MDOCS.map(t => `<td>${docBtn(F.filter(x => x.machine === m && x.type === t), t, "⬇")}</td>`).join("")}</tr>`).join(""); })() || (E.length ? "" : `<tr><td colspan="7" class="muted">No breakdowns or planned maintenance on this day.</td></tr>`)}</tbody></table>
     <p class="muted" style="margin:8px 0 0">${me ? "Tap + job card to upload a photo or scan from the mechanic. " : ""}Earlier days: the Maintenance section.</p></section>`; }
 function mntEvents(d) { const a = hStart(d, 6), b = a + 864e5;
   return evs().filter(e => (e.type === "BD" || e.type === "PM") && !e.deleted && toMs(e.start) < b && evEnd(e) > a).sort((x, y) => toMs(x.start) - toMs(y.start)); }
