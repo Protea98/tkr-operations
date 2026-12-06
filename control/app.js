@@ -34,7 +34,7 @@ function toast(m) { const t = $("toast"); t.textContent = m; t.hidden = false; c
 /* ---------- what the control room tracks (from the November control room workbook) ---------- */
 const TYPES = { BD: "Breakdown", SB: "Refuelling", PM: "Planned maintenance", NU: "Not in use" };
 const DEFAULT_FLEET = [["Drill rigs", ["TDR013", "TDR014", "TDR015"]], ["Rockbreakers", ["TKRH011", "TKRH015", "TKRH017", "TKRH019", "TKRH020", "TKRH021"]],
-  ["Buses", ["TKR020", "TKR021", "TKR023", "TKR024", "TKR025", "TKR026"]], ["Lowbed", ["TKR06"]], ["Water bowser", ["TKR09"]], ["Bakkies", ["LDV011", "LDV012"]]];
+  ["Buses", ["TKR020", "TKR021", "TKR023", "TKR024", "TKR025", "TKR026", "TKR027"]], ["Lowbed", ["TKR06"]], ["Water bowser", ["TKR09"]], ["Bakkies", ["LDV011", "LDV012"]]];
 const CHECK = [["Collect data", ["PTO", "Inspection reports", "SOP", "T Connect attendance", "Risk assessment", "Capture", "Pit licence expiring"]], ["Documents", ["Job cards", "Checklists", "Fleet reports", "Trip summary"]],
   ["Systems", ["Cartrack", "On / Off", "Planned maintenance"]], ["Cartrack", ["Predictive failures", "Mechanical inspections", "Operator behaviour", "Fuel consumption management system", "Geofences"]]];
 const COLS = ["Rompad", "Drilling", "Buses"];
@@ -1016,6 +1016,27 @@ async function night05() { if (recs.some(r => r.id === N05.key)) return; if (!R(
     await put({ ...rec, deleted: false, cells, sp, meter: { ...(rec.meter || {}), Night: { ...(rec.meter?.Night || {}), open: X.o, close: X.c } }, notes: { ...(rec.notes || {}), Night: X.note } }, null, AD);
     lines.push(`${mc} ${X.o}–${X.c}`); }
   await put({ id: N05.key, kind: "seed", ym: "setup", at: Date.now(), date: today() }, `05/12 night shift filled in by Admin from the openings and closings, breakdown messages and job cards: ${lines.join(", ")}`, AD);
+  undo = keep; await metaSet("undo", undo).catch(() => {}); bump(); render(); }
+/* 05/12/2026 night shift, buses, lowbed and water bowser, from the TKR Support Fleet bus updates of 05/12 */
+const B05 = { key: "seed_night_support_2026-12-05", d: "2026-12-05", A: "2026-12-05T18:00", B: "2026-12-06T06:00", m: {
+  TKR025: ["OP", "", "Operational"], TKR026: ["OP", "", "Operational"], TKR09: ["OP", "", "Operational"],
+  TKR06: ["BD", "Brake system warning light on", "Down since 08:37 on 05/12: brake system warning light on"],
+  TKR020: ["BD", "Wheel drum worn out", "Breakdown: wheel drum worn out"],
+  TKR021: ["BD", "Aircon not working – going to Bosch on Monday for an aircon rebuild", "Breakdown: aircon not working, going to Bosch on Monday for an aircon rebuild"],
+  TKR023: ["BD", "Engine overhaul", "Breakdown: engine overhaul"],
+  TKR027: ["BD", "Aircon not working – smoke from the aircon box; Isuzu to repair it under warranty on Monday", "Down since 11:45 on 05/12: aircon not working, smoke from the aircon box at the back. Isuzu checked it, back on Monday (under warranty)"] } };
+async function supportNight05() { if (recs.some(r => r.id === B05.key)) return; if (!R("hr").some(r => r.date >= "2026-12-04")) return;
+  const keep = undo.slice(), AD = "Admin", A = toMs(B05.A), B = toMs(B05.B), d = B05.d, lines = [];
+  for (const [mc, [st, why, note]] of Object.entries(B05.m)) { let keepEv = null;
+    for (const e of downEvs(mc).filter(e => toMs(e.start) < B && evEnd(e) > A)) { const s0 = toMs(e.start), e0 = e.end ? toMs(e.end) : null;
+      if (st === "BD" && !keepEv && e.type === "BD" && s0 <= A + 6e4) { keepEv = e; continue; }
+      if (s0 < A) await put({ ...e, end: isoOf(A), endBy: AD }, null, AD); else if (e0 && e0 > B) await put({ ...e, start: isoOf(B) }, null, AD); else await put({ ...e, deleted: true }, null, AD); }
+    if (st === "BD") { const ev = keepEv || { id: "ev_" + uid(), kind: "ev", ym: d.slice(0, 7), machine: mc, group: groupOf(mc), type: "BD", start: B05.A };
+      await put({ ...ev, end: "", endBy: "", reason: why }, null, AD); }
+    const id = `hr_${d}_${mc}`, rec = recs.find(r => r.id === id) || { id, kind: "hr", ym: d.slice(0, 7), date: d, machine: mc, cells: {} }, cells = { ...(rec.cells || {}) }, sp = { ...(rec.sp || {}) };
+    for (const h of HRS("Night")) { cells[h] = st; delete sp[h]; }
+    await put({ ...rec, deleted: false, cells, sp, notes: { ...(rec.notes || {}), Night: note } }, null, AD); lines.push(`${mc} ${st === "OP" ? "operational" : "breakdown"}`); }
+  await put({ id: B05.key, kind: "seed", ym: "setup", at: Date.now(), date: today() }, `05/12 night shift support fleet filled in by Admin from the bus updates: ${lines.join(", ")}`, AD);
   undo = keep; await metaSet("undo", undo).catch(() => {}); bump(); render(); }
 const PACK_05DEC_N = { pages: 11, key: "import_pack_2026-12-05_night", dir: "pack05n", label: "job cards 05/12 night shift", list: [
   [[1], "TKRH020", "2026-12-05", "Night", "Job card", "19:22", "20:00", "Burst hydraulic hose on the hammer – D16 hose replaced (job card 21532)", "BD"],
@@ -2158,7 +2179,7 @@ async function syncNow(manual) {
     const snap = full ? await getDocs(query(collection(db, "ctrl"), where("ym", "in", yms))) : { docs: [] }; if (full) sync.fullAt = Date.now();
     let n = 0; for (const d of snap.docs) { const r = d.data(), have = recs.find(x => x.id === r.id);
       if (!have || (r.editedAt || 0) > (have.editedAt || 0)) { const nr = { ...r, synced: r.editedAt }; await tx("readwrite", t => t.objectStore("rec").put(nr)); n++; } }
-    const changed = n || sentN || manual; if (changed) { recs = await all(); bump(); } sync.changed = changed; dutyCheck(); await approvePhumi().catch(() => {}); if (me) { const W = e => console.warn(e); await backfillRigs().catch(W); await busUpdate().catch(W); await seedFleetReports().catch(W); await clearAhead().catch(W); await purgeFuture().catch(W); await undoDay21().catch(W); await restoreDay21().catch(W); await busesDown21().catch(W); await joinRuns().catch(W); await cof22().catch(W); await seedChats2().catch(e => console.warn(e)); await fixDown26().catch(e => console.warn(e)); await drillsZero().catch(e => console.warn(e)); await seedReports3().catch(e => console.warn(e)); await seedAreas().catch(e => console.warn(e)); await meterFix26().catch(e => console.warn(e)); await meterFix10n().catch(e => console.warn(e)); await night05().catch(e => console.warn(e)); await fixNight27().catch(e => console.warn(e)); await jcStops30().catch(e => console.warn(e)); await retire30().catch(e => console.warn(e)); autoPack30().catch(e => console.warn(e)).then(() => fix21()).catch(e => console.warn(e)); await seedSvc().catch(e => console.warn(e)); await healCells(); await fixNames().catch(e => console.warn(e)); await keepAchieved(); } sync.bad = bad; if (!bad) { sync.last = Date.now(); await metaSet("syncLast", sync.last); } liveWatch(yms); sync.msg = `Sent and checked ${new Date(Date.now()).toTimeString().slice(0, 5)}${n ? ` · ${n} changes from other devices` : ""}.`;
+    const changed = n || sentN || manual; if (changed) { recs = await all(); bump(); } sync.changed = changed; dutyCheck(); await approvePhumi().catch(() => {}); if (me) { const W = e => console.warn(e); await backfillRigs().catch(W); await busUpdate().catch(W); await seedFleetReports().catch(W); await clearAhead().catch(W); await purgeFuture().catch(W); await undoDay21().catch(W); await restoreDay21().catch(W); await busesDown21().catch(W); await joinRuns().catch(W); await cof22().catch(W); await seedChats2().catch(e => console.warn(e)); await fixDown26().catch(e => console.warn(e)); await drillsZero().catch(e => console.warn(e)); await seedReports3().catch(e => console.warn(e)); await seedAreas().catch(e => console.warn(e)); await meterFix26().catch(e => console.warn(e)); await meterFix10n().catch(e => console.warn(e)); await night05().catch(e => console.warn(e)); await supportNight05().catch(e => console.warn(e)); await fixNight27().catch(e => console.warn(e)); await jcStops30().catch(e => console.warn(e)); await retire30().catch(e => console.warn(e)); autoPack30().catch(e => console.warn(e)).then(() => fix21()).catch(e => console.warn(e)); await seedSvc().catch(e => console.warn(e)); await healCells(); await fixNames().catch(e => console.warn(e)); await keepAchieved(); } sync.bad = bad; if (!bad) { sync.last = Date.now(); await metaSet("syncLast", sync.last); } liveWatch(yms); sync.msg = `Sent and checked ${new Date(Date.now()).toTimeString().slice(0, 5)}${n ? ` · ${n} changes from other devices` : ""}.`;
     if (manual) toast("The TKR app is up to date.");
   } catch (e) { console.warn(e); sync.msg = e?.code === "permission-denied" ? "The TKR app's Firebase rules don't allow the Control Room yet (Muneer publishes them once)." : "Couldn't reach the TKR app. It tries again by itself."; if (manual) toast(sync.msg); }
   sync.busy = false; if (sync.changed === 0 || sync.changed === false) { sync.changed = null; return; } sync.changed = null; if (canRedraw()) render(); else { clearTimeout(liveT); liveT = setTimeout(function again() { if (canRedraw()) render(); else liveT = setTimeout(again, 3000); }, 3000); }
