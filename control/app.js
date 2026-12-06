@@ -129,6 +129,8 @@ const groupOf = m => (fleetAll().find(([, L]) => L.includes(m)) || ["Other"])[0]
 
 /* ---------- hours: events overlapping a time window ---------- */
 const evs = () => R("ev");
+/* speed: the events of one machine, worked out once per change (not a pass over every event for every hour box) */
+const evsOf = mc => { const k = "evm|"; let M = lkMemo.get(k); if (!M) { M = new Map(); for (const e of R("ev")) { if (!M.has(e.machine)) M.set(e.machine, []); M.get(e.machine).push(e); } lkMemo.set(k, M); } return M.get(mc) || []; };
 /* machines not on site: left out of availability, the board, the message and the documents check for that time */
 const siteRec = () => byId("site") || { id: "site", kind: "site", ym: "setup", off: {} };
 const offAt = (m, t) => (siteRec().off?.[m] || []).some(p => p.from <= t && (!p.to || t < p.to));
@@ -136,15 +138,15 @@ const offNow = m => offAt(m, Date.now());
 const offShift = (m, d, sh) => { const [a, b] = shiftWin(d, sh); return offAt(m, a) && offAt(m, b - 1); };
 const evEnd = e => e.end ? toMs(e.end) : Date.now();
 /* a whole-hour breakdown made by picking boxes that overlaps times typed in for the same machine is replaced by those times */
-const supersededGrid = g => g.grid && evs().some(e => e.machine === g.machine && !e.grid && e.type === g.type && toMs(e.start) < evEnd(g) && evEnd(e) > toMs(g.start));
-const gridGone = (mc, a) => evs().some(g => g.machine === mc && g.grid && toMs(g.start) <= a && evEnd(g) > a && supersededGrid(g)) && !downEvs(mc).some(e => !e.grid && toMs(e.start) < a + 36e5 && evEnd(e) > a);
+const supersededGrid = g => { if (!g.grid) return false; const k = "sg|" + g.id; let v = lkMemo.get(k); if (v === undefined) { v = evsOf(g.machine).some(e => !e.grid && e.type === g.type && toMs(e.start) < evEnd(g) && evEnd(e) > toMs(g.start)); lkMemo.set(k, v); } return v; };
+const gridGone = (mc, a) => evsOf(mc).some(g => g.grid && toMs(g.start) <= a && evEnd(g) > a && supersededGrid(g)) && !downEvs(mc).some(e => !e.grid && toMs(e.start) < a + 36e5 && evEnd(e) > a);
 /* boxes picked BD/PM for a run of hours, then the real times typed in on that breakdown: the boxes after the typed back-up time are not down */
 function boxAfterTimes(d, mc, h, C) { const a = hStart(d, h); if (downEvs(mc).some(e => toMs(e.start) < a + 36e5 && evEnd(e) > a)) return false;
   const H = HRS(h < 18 ? "Day" : "Night"); let k = H.indexOf(h); if (k < 0) return false; const t = C[h];
   for (k--; k >= 0 && C[H[k]] === t; k--) { const x = hStart(d, H[k]); if (downEvs(mc).some(e => !e.grid && e.type === t && e.end && toMs(e.start) < x + 36e5 && evEnd(e) > x && evEnd(e) <= a)) return true; }
   return false; }
 function evSegs(machine, from, to) {   // down time inside [from, to): exact times typed in win over whole-hour boxes in the same hour; overlaps joined
-  const E = evs().filter(e => e.machine === machine && toMs(e.start) < to && evEnd(e) > from && !supersededGrid(e)), exact = E.filter(e => !e.grid), use = exact.length ? exact : E, S = [];
+  const E = evsOf(machine).filter(e => toMs(e.start) < to && evEnd(e) > from && !supersededGrid(e)), exact = E.filter(e => !e.grid), use = exact.length ? exact : E, S = [];
   for (const e of use.sort((p2, q2) => toMs(p2.start) - toMs(q2.start))) { const a = Math.max(toMs(e.start), from), b = Math.min(evEnd(e), to); if (b <= a) continue; const l = S.at(-1);
     if (l && l.t === e.type && a <= l.b) l.b = Math.max(l.b, b); else S.push({ t: e.type, a, b }); }
   return S; }
@@ -602,7 +604,7 @@ let sheetSel = "", sheetDirty = false;
 const shiftWin = (d, sh) => sh === "Day" ? [toMs(d + "T06:00"), toMs(d + "T18:00")] : [toMs(d + "T18:00"), toMs(addDays(d, 1) + "T06:00")];
 const isoAt = (d, sh, t) => sh === "Day" || t >= "18:00" ? `${d}T${t}` : `${addDays(d, 1)}T${t}`;
 const tOf = ms => { const x = new Date(ms); return `${pad(x.getHours())}:${pad(x.getMinutes())}`; };
-function evsIn(m, d, sh) { const [a, b] = shiftWin(d, sh); return evs().filter(e => e.machine === m && toMs(e.start) < b && evEnd(e) > a).sort((x, y) => toMs(x.start) - toMs(y.start)); }
+function evsIn(m, d, sh) { const [a, b] = shiftWin(d, sh); return evsOf(m).filter(e => toMs(e.start) < b && evEnd(e) > a).sort((x, y) => toMs(x.start) - toMs(y.start)); }
 const n2 = v => v == null ? "" : hm(v);
 function sheetTabs() {
   const m = (sheetSel && sheetSel !== "month" ? sheetSel : date).slice(0, 7), days = []; for (let x = m + "-01"; x <= monthEnd(m); x = addDays(x, 1)) days.push(x);
@@ -641,7 +643,7 @@ const hStart = (d, h) => toMs(d + "T06:00") + (h - 6) * 36e5;
 const hLabel = h => `${pad(h % 24)}–${pad((h + 1) % 24)}`;
 const isoOf = ms => { const x = new Date(ms); return `${ymd(x)}T${pad(x.getHours())}:${pad(x.getMinutes())}`; };
 const cellsOf = (d, mc) => byId(`hr_${d}_${mc}`)?.cells || {};
-const downEvs = mc => evs().filter(e => e.machine === mc && (e.type === "BD" || e.type === "PM"));
+const downEvs = mc => { const k = "dev|" + mc; let v = lkMemo.get(k); if (!v) { v = evsOf(mc).filter(e => e.type === "BD" || e.type === "PM"); lkMemo.set(k, v); } return v.slice(); };
 /* a shift the control room worked in: every hour that has passed and has no BD or PM counts as OP (clean slate: machines are working unless marked) */
 const usedCache = new Map();
 function shiftUsed(d, sh) { if (curShift().key === d + "|" + sh) return true;
@@ -708,10 +710,10 @@ function daySum(mc, d) {
 /* hour meter: opening and closing hours per machine per shift */
 const meterOf = (d, mc, sh) => byId(`hr_${d}_${mc}`)?.meter?.[sh] || {};
 /* hours to next maintenance: the hour meter reading the next maintenance is due at (set by the admin) minus the latest closing reading */
-const pmRec = () => recs.find(r => r.id === "pmnext" && !r.deleted) || null;
-function lastMeter(mc, upTo) { let best = null; for (const r of recs) { if (r.kind !== "hr" || r.deleted || r.machine !== mc || r.date > upTo) continue;
+const pmRec = () => byId("pmnext") || null;
+function lastMeter(mc, upTo) { const lk = "lm|" + mc + "|" + upTo; if (lkMemo.has(lk)) return lkMemo.get(lk); let best = null; for (const r of R("hr")) { if (r.kind !== "hr" || r.deleted || r.machine !== mc || r.date > upTo) continue;
     for (const sh of ["Day", "Night"]) { const M = r.meter?.[sh] || {}, v = M.close !== undefined && M.close !== "" ? +M.close : M.open !== undefined && M.open !== "" ? +M.open : null;
-      if (v != null && !isNaN(v)) { const k = r.date + (sh === "Night" ? "2" : "1"); if (!best || k > best.k) best = { k, v }; } } } return best ? best.v : null; }
+      if (v != null && !isNaN(v)) { const k = r.date + (sh === "Night" ? "2" : "1"); if (!best || k > best.k) best = { k, v }; } } } lkMemo.set(lk, best ? best.v : null); return best ? best.v : null; }
 /* services: the hour meter reading at each service is logged (day sheet "Last service"); next service = last service + the machine's service interval (Settings).
    Without an interval or a logged service, the due reading typed in Settings is used; without that, a hyphen. */
 const lastSvc = (mc, upTo = today()) => R("svc").filter(x => x.machine === mc && x.date <= upTo).sort((a, b) => (+b.reading - +a.reading) || (b.date > a.date ? 1 : -1))[0] || null;
@@ -1325,11 +1327,16 @@ function viewFleet(v) { const F = fleet(), { d, sh } = shiftNow();
   if (v === "cem") return [["Cementation bus", F.flatMap(([, L]) => L).filter(mc => cemBuses().includes(mc))]];
   if (v === "rest") return F.filter(([g]) => !/drill/i.test(g)).map(([g, L]) => [/rock/i.test(g) ? "Rompad peckers" : g, L.filter(mc => !cemBuses().includes(mc) && !(/rock/i.test(g) && areaOf(d, mc, sh) === "Pit project"))]).filter(([, L]) => L.length);
   return F; }
+let picDay = "";
 async function statusPicture(view = "one") {
   const F = viewFleet(view), ALL = F.flatMap(([, L]) => L).filter(m => !offNow(m)), { d: sd, sh: ssh } = shiftNow(), shT = fleetSum(ALL, m => shiftSum(m, sd, ssh));
   const st = m => { const x = stateNow(m); return x === "?" ? "OP" : x; }, cnt = k => ALL.filter(m => st(m) === k).length, now = Date.now();
   const COL = { OP: "#2f8a55", SB: "#c79a2e", BD: "#c0392b", PM: "#2f6fb5", NU: "#777", OFF: "#555" }, LBL = { OP: "Operational", SB: "Refuelling", BD: "Breakdown", PM: "Maintenance", NU: "Not in use", OFF: "Not on site" };
-  const W = 1080, P = 28, NW = 132, SW = 330, HX = P + NW + SW, HRL = HRS(ssh), HG = 4, HW = (W - P - HX - HG * (HRL.length - 1)) / HRL.length, RH = 40;
+  const slotOf = t => { const z = new Date(t), hr = z.getHours(), dd = ymd(z); return hr >= 6 ? [dd, hr] : [addDays(dd, -1), hr + 24]; };   // a clock hour as (shift day, hour box)
+  const pd = picDay || dashDay, pick = pd && pd < today() ? pd : "", cur0 = Math.floor(now / 36e5) * 36e5, SL = [];   // 24 hour boxes: the picked day 06:00–06:00, or the last 24 hours up to the hour running now
+  for (let k = 0; k < 24; k++) SL.push(slotOf(pick ? hStart(pick, 6) + k * 36e5 : cur0 - (23 - k) * 36e5));
+  const W = 1500, P = 28, NW = 132, SW = 330, HX = P + NW + SW, HRL = SL, HG = 3, HW = (W - P - HX - HG * (HRL.length - 1)) / HRL.length, RH = 40;
+  const dayT = pick ? fleetSum(ALL, m => daySum(m, pick)) : null;
   const whyOf = m => { const r0 = reasonNow(m); if (r0) return r0; let [d2, s2] = [sd, ssh]; for (let i = 0; i < 28; i++) { const n = (byId(`hr_${d2}_${m}`)?.notes?.[s2] || "").trim(); if (n) return n; [d2, s2] = prevShift(d2, s2); }   // the comment typed for it, up to 14 days back
     const e = evs().filter(q => q.machine === m && q.reason && toMs(q.start) <= now && toMs(q.start) > now - 14 * 864e5).sort((p2, q2) => toMs(q2.start) - toMs(p2.start))[0]; return e ? e.reason.trim() : ""; };
   const sinceOf = (m, t0) => downSince(m, t0);
@@ -1345,13 +1352,13 @@ async function statusPicture(view = "one") {
   x.fillStyle = T.bg; x.fillRect(0, 0, W, H);
   try { const img = new Image(); img.src = "../icons/logo-96.png"; await img.decode(); x.save(); x.beginPath(); x.arc(P + 26, 44, 26, 0, 7); x.clip(); x.drawImage(img, P, 18, 52, 52); x.restore(); } catch {}
   font(700, 26); x.fillStyle = T.fg; x.fillText(`Control Room – ${(PIC_VIEWS.find(q => q[0] === view) || [, "machine status"])[1]}`, P + 66, 40);
-  font(500, 15); x.fillStyle = T.muted; x.fillText(`TKR Operations · Tharisa · ${dow(sd)} ${fmt(sd)} · ${ssh} shift · ${tOf(now)}`, P + 66, 64);
+  font(500, 15); x.fillStyle = T.muted; x.fillText(pick ? `TKR Operations · Tharisa · ${dow(pick)} ${fmt(pick)} · whole day 06:00 – 06:00` : `TKR Operations · Tharisa · last 24 hours to ${dow(today())} ${fmt(today())} ${tOf(now)} · ${ssh} shift`, P + 66, 64);
   x.fillStyle = T.line; x.fillRect(P, 86, W - P * 2, 1);
-  const MA = ALL.map(m => mtdSum(m)).reduce((a2, q) => ({ avail: a2.avail + q.avail, down: a2.down + q.down }), { avail: 0, down: 0 }), tiles = [["AVAILABLE", pcOf(shT), "this shift", T.ok], ["MONTH TO DATE", pcOf(MA), "since 01/" + today().slice(5, 7), T.ok], ["WORKING", `${cnt("OP") + cnt("SB")}/${ALL.length}`, cnt("SB") ? `${cnt("SB")} refuelling` : "machines", T.fg], ["BREAKDOWN", String(cnt("BD")), "now", cnt("BD") ? T.bad : T.fg], ["MAINTENANCE", String(cnt("PM")), "now", T.fg]];
+  const MA = ALL.map(m => mtdSum(m)).reduce((a2, q) => ({ avail: a2.avail + q.avail, down: a2.down + q.down }), { avail: 0, down: 0 }), tiles = [["AVAILABLE", pcOf(pick ? dayT : shT), pick ? "whole day" : "this shift", T.ok], ["MONTH TO DATE", pcOf(MA), "since 01/" + today().slice(5, 7), T.ok], ["WORKING", `${cnt("OP") + cnt("SB")}/${ALL.length}`, cnt("SB") ? `${cnt("SB")} refuelling` : "machines", T.fg], ["BREAKDOWN", String(cnt("BD")), "now", cnt("BD") ? T.bad : T.fg], ["MAINTENANCE", String(cnt("PM")), "now", T.fg]];
   const TW = (W - P * 2 - (tiles.length - 1) * 10) / tiles.length; tiles.forEach(([l, n, sub, col], i) => { const X = P + i * (TW + 10), Y = 102; box(X, Y, TW, 76, 12, T.panel, T.line);
     font(600, 12); x.fillStyle = T.muted; x.fillText(l.split("").join(String.fromCharCode(8202)), X + 14, Y + 24); font(700, 32); x.fillStyle = col; x.fillText(n, X + 14, Y + 62); font(400, 13); x.fillStyle = T.muted; const sw = x.measureText(sub).width; x.fillText(sub, X + TW - 14 - sw, Y + 62); });
   const HC = { OP: ["#1f4d33", "#2e7d4f"], SB: ["#4d4116", "#a8892c"], BD: ["#6b1f19", "#b3402f"], PM: ["#1d3a5f", "#3b6ea8"] };   // same as the hour board
-  const block = (m, h, X, Y, w, hh) => {   // one hour box, split by the real times like the hour board
+  const block = (m, [sd, h], X, Y, w, hh) => {   // one hour box, split by the real times like the hour board
     const a0 = hStart(sd, h), y0 = a0 + 36e5; if (a0 > now) { x.setLineDash([3, 3]); box(X, Y, w, hh, 6, null, "#333a37"); x.setLineDash([]); return; }
     let v = offAt(m, a0) ? "OFF" : cellVal(sd, m, h); const lim = Math.min(y0, now);
     if ((!v || v === "-") && now < y0 && !offAt(m, a0)) { const c0 = HC[st(m)] || HC.OP;   // the hour running now, not filled in yet: the status it is on, up to this minute
@@ -1370,7 +1377,10 @@ async function statusPicture(view = "one") {
   let y = 228;
   const wrap = (t, w, max) => { const out = []; let ln = ""; for (const wd of String(t).split(/\s+/)) { const t2 = ln ? ln + " " + wd : wd; if (x.measureText(t2).width > w && ln) { out.push(ln); ln = wd; } else ln = t2; } if (ln) out.push(ln);
     if (out.length > max) { out.length = max; out[max - 1] = fit(out[max - 1] + " …", w); } return out; };
-  const rowInfo = m => { const t = offNow(m) ? "OFF" : st(m), dn = ["BD", "PM"].includes(t), why = t !== "OP" ? whyOf(m) : "", sc = dn ? sinceOf(m, t) : null, e = dn ? statusNow(m) : null;   // everything about the machine on its own row
+  const rowInfo = m => { if (pick) { const q = daySum(m, pick) || { avail: 0, BD: 0, PM: 0 }, E = [...evsIn(m, pick, "Day"), ...evsIn(m, pick, "Night")].filter(e => e.type === "BD" || e.type === "PM"), t = q.BD ? "BD" : q.PM ? "PM" : "OP";
+      const head = `Available ${hm(q.avail)}${q.BD ? " · breakdown " + hm(q.BD) : ""}${q.PM ? " · maintenance " + hm(q.PM) : ""}`; font(400, 13);
+      const WL = wrap([...new Set(E.map(e => `${hhmm(e.start)}–${e.end ? hhmm(e.end) : "…"} ${e.reason || ""}`.trim()))].join("; "), SW - 12, 3); return { t, head, WL, PL: [], h: Math.max(RH + 8, 66, 30 + WL.length * 17 + 6) }; }
+    const t = offNow(m) ? "OFF" : st(m), dn = ["BD", "PM"].includes(t), why = t !== "OP" ? whyOf(m) : "", sc = dn ? sinceOf(m, t) : null, e = dn ? statusNow(m) : null;   // everything about the machine on its own row
     const h0 = sc ? (now - sc) / 36e5 : 0, out = sc ? (h0 >= 48 ? `out ${Math.floor(h0 / 24)} days` : `out ${hm(h0)} h`) : "";
     const head = `${LBL[t] || t}${sc ? " since " + (ymd(new Date(sc)) !== today() ? fmt(ymd(new Date(sc))).slice(0, 5) : tOf(sc)) : ""}${out ? " · " + out : ""}`;
     font(400, 13); const WL = why ? wrap(why, SW - 12, 3) : [], plan = dn ? [e?.action, e?.owner && "by " + e.owner, e?.eta ? "back " + fmt(e.eta) : "ETA to be confirmed"].filter(Boolean).join(" · ") : "";
@@ -1379,14 +1389,14 @@ async function statusPicture(view = "one") {
     box(P - 14, y, W - (P - 14) * 2, 40 + gh + 2, 12, T.panel, T.line); y += 4;   // each group in its own box: heading and its machines together
     font(700, 13); x.fillStyle = T.gold; x.fillText(g.g.toUpperCase().split("").join(String.fromCharCode(8202)), P, y + 22); const gw = x.measureText(g.g.toUpperCase().split("").join(String.fromCharCode(8202))).width;
     font(500, 13); x.fillStyle = T.muted; const MG = g.L.map(m => mtdSum(m)).reduce((a2, q) => ({ avail: a2.avail + q.avail, down: a2.down + q.down }), { avail: 0, down: 0 }), tt = on.length ? `${wk}/${on.length} working · shift ${pcOf(g.T)} · month ${pcOf(MG)}` : `not on site · month to date ${pcOf(MG)}`; x.fillText(tt, P + Math.max(NW + 0, gw + 16), y + 22);
-    if (g === groups[0]) { font(500, 12); x.fillStyle = T.muted; HRL.forEach((h, k) => { const l = pad(h % 24); x.fillText(l, HX + k * (HW + HG) + (HW - x.measureText(l).width) / 2, y + 22); }); }
+    if (g === groups[0]) { font(500, 12); x.fillStyle = T.muted; HRL.forEach(([, h], k) => { const l = pad(h % 24); x.fillText(l, HX + k * (HW + HG) + (HW - x.measureText(l).width) / 2, y + 22); }); }
     x.fillStyle = T.line; x.fillRect(P, y + 32, W - P * 2, 1); y += 36;
     g.L.forEach((m, i) => { const r = RI[i], Y = y, t = r.t; if (i) { x.fillStyle = "#222826"; x.fillRect(P, Y, W - P * 2, 1); }
       font(700, 17); x.fillStyle = T.fg; x.fillText(m, P, Y + 26); font(400, 11.5); x.fillStyle = T.muted; x.fillText(fit("Month to date " + pcOf(mtdSum(m)), NW - 8), P, Y + 42); if (svcFlag(m)) { font(700, 11.5); x.fillStyle = "#e0705f"; x.fillText(fit("Service due: " + pmText(m), NW - 8), P, Y + 57); font(400, 11.5); x.fillStyle = T.muted; } else x.fillText(fit("Next service: " + pmText(m), NW - 8), P, Y + 57);   // hours to next maintenance, a hyphen until it is set
       font(500, 14); x.fillStyle = t === "OP" ? T.ok : t === "BD" ? T.bad : t === "PM" ? T.pm : t === "SB" ? T.sb : T.muted; x.fillText(fit(r.head, SW - 12), P + NW, Y + 24);
       let ly = Y + 24; font(400, 13); x.fillStyle = "#d8d3c4"; for (const ln of r.WL) { ly += 17; x.fillText(ln, P + NW, ly); }
       x.fillStyle = T.muted; for (const ln of r.PL) { ly += 17; x.fillText(ln, P + NW, ly); }
-      HRL.forEach((h, k) => block(m, h, HX + k * (HW + HG), Y + 6, HW, RH - 12)); y += r.h; });
+      HRL.forEach((sl, k) => block(m, sl, HX + k * (HW + HG), Y + 6, HW, RH - 12)); y += r.h; });
     y += 14; }
   const H2 = Math.min(H, y + 70), c2 = document.createElement("canvas"); c2.width = W; c2.height = H2; const x2 = c2.getContext("2d"); x2.drawImage(c, 0, 0);   // trim to what was drawn
   x2.fillStyle = "#2d3431"; x2.fillRect(P, H2 - 54, W - P * 2, 1); x2.font = `400 14px "Inter","Segoe UI",Arial,sans-serif`; x2.fillStyle = "#a2a8a1"; x2.fillText("Live dashboard: protea98.github.io/tkr-operations/control", P, H2 - 20);
@@ -1403,7 +1413,7 @@ async function showPicture(text, view = "one") {
         try { await put({ ...(byId("views") || { id: "views", kind: "views", ym: "setup" }), cem }, `Cementation bus set: ${cem.join(", ")}`); } catch { toast("Only the controller on duty or an admin can set this."); return; } showPicture(text, "cem"); } };
     document.body.appendChild(d); return; }
   const c = await statusPicture(view), url = c.toDataURL("image/jpeg", 0.9);
-  const name = `TKR_${(PIC_VIEWS.find(q => q[0] === view) || [, "Control Room"])[1].replace(/\s+/g, "_")}_${today()}_${tOf(Date.now()).replace(":", "")}.jpg`;
+  const name = `TKR_${(PIC_VIEWS.find(q => q[0] === view) || [, "Control Room"])[1].replace(/\s+/g, "_")}_${(picDay || dashDay) && (picDay || dashDay) < today() ? (picDay || dashDay) + "_whole_day" : today() + "_" + tOf(Date.now()).replace(":", "")}.jpg`;
   d.innerHTML = `<div style="max-width:620px;width:100%"><div class="big">Status picture</div>${tabsP}${view === "cem" ? `<p class="muted" style="margin:0 0 8px">Cementation bus: ${cemBuses().map(esc).join(", ")}</p>` : ""}<img src="${url}" alt="Machine status picture" style="width:100%;border-radius:10px;border:1px solid #333;max-height:60vh;object-fit:contain;background:#121413">
     <div class="row" style="margin-top:10px;gap:6px"><button class="primary" data-p="share" style="flex:1">Send to WhatsApp</button><button data-p="dl" style="flex:1">Download picture</button><button data-p="text" style="flex:1">Copy message text</button><button class="ghost" data-p="x" style="flex:1">Close</button></div></div>`;
   d.onclick = async e => { const b = e.target.closest("button"); if (!b) { if (e.target === d) d.remove(); return; } if (b.dataset.pv) { showPicture(text, b.dataset.pv); return; }
@@ -2029,7 +2039,7 @@ async function clickH(ev) {
   if (b.dataset.sh) { if (sheetDirty && !confirm("This sheet has changes that are not saved. Leave without saving?")) return; sheetDirty = false; sheetSel = b.dataset.sh; if (sheetSel !== "month") date = sheetSel; render(); document.querySelector(".xltabs")?.scrollIntoView({ block: "start" }); return; }
   if (b.dataset.wbm) { if (sheetDirty && !confirm("This sheet has changes that are not saved. Leave without saving?")) return; sheetDirty = false; const m = shiftMonth((sheetSel === "month" ? date : sheetSel).slice(0, 7), +b.dataset.wbm), last = monthEnd(m) < today() ? monthEnd(m) : today(); date = last; sheetSel = sheetSel === "month" ? "month" : last; render(); return; }
   if (b.dataset.mgr) { showMessage(shiftMessage($("fDay").dataset.date, b.dataset.mgr, true)); return; }
-  if (b.dataset.msg) { await showPicture(shiftMessage($("fDay").dataset.date, b.dataset.msg)); return; }
+  if (b.dataset.msg) { picDay = $("fDay")?.dataset.date || ""; await showPicture(shiftMessage($("fDay").dataset.date, b.dataset.msg)); return; }
   if (b.dataset.saveonly) { b.disabled = true; try { await saveShift(b.dataset.saveonly, false); } catch (x) { console.warn(x); toast("It didn't save. Try again."); } finally { b.disabled = false; } return; }
   if (b.dataset.saveshift) { b.disabled = true; b.textContent = "Saving…"; try { await saveShift(b.dataset.saveshift); } catch (x) { console.warn(x); toast("It didn't save. Try again."); } finally { b.disabled = false; } return; }
   if (b.dataset.mach !== undefined) { const m = b.dataset.mach, open = statusNow(m); openEv(evForm({}, m), open ? `${m} · ${TYPES[open.type]}` : `${m} · log what happened`); return; }
