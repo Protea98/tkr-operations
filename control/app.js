@@ -350,7 +350,7 @@ function dashDayView(d) {
       <div class="tile"><div class="l">Documents</div><div class="n">${docs.length}</div><div class="s">${docs.filter(x => x.type === "Job card").length} job cards · ${chk.size} checklists</div></div></div>`
     + `<section class="card"><div style="overflow-x:auto"><table class="mini"><thead><tr><th>Machine</th><th>Day shift</th><th>Checklist</th><th>Night shift</th><th>Checklist</th></tr></thead><tbody>${F.map(([g, L]) => `<tr><td colspan="5" style="background:#262626;color:var(--gold);font-weight:700">${esc(g)}</td></tr>` + L.map(mc => `<tr><td><b>${esc(mc)}</b></td>${cell(mc, "Day")}${cell(mc, "Night")}</tr>`).join("")).join("")}</tbody></table></div></section>`
     + hourBoard(d, "Day") + hourBoard(d, "Night")
-    + bdDayCard(d); }
+    + bdDayCard(d) + workbookSection(); }
 function nowView() {
   const F = fleet(), ALL = F.flatMap(([, L]) => L).filter(m => !offNow(m)), nOff = F.flatMap(([, L]) => L).length - ALL.length, open = evs().filter(e => !e.end).sort((a, b) => toMs(a.start) - toMs(b.start));
   const { d: sd, sh: ssh } = shiftNow(), ssd = sd, sssh = ssh, shT = fleetSum(ALL, m => shiftSum(m, sd, ssh)), dayT = fleetSum(ALL, m => daySum(m, sd));
@@ -612,7 +612,7 @@ function sheetTabs() {
     <label class="xtcal" title="Go to any date"><input type="date" data-shdate="1" value="${sheetSel && sheetSel !== "month" ? sheetSel : date}" max="${today()}"></label>
     <button class="xt ${sheetSel === "month" ? "on" : ""}" data-sh="month">Monthly Availability</button>${days.map(x => `<button class="xt ${sheetSel === x ? "on" : ""}" data-sh="${x}" ${x > today() ? "disabled" : ""}>${x.slice(8)} ${MONTHS[+x.slice(5, 7) - 1].slice(0, 3)}</button>`).join("")}</div>`;
 }
-let wbOpen = false;
+let wbOpen = true;   // the day sheets show on the dashboard straight away, for everyone
 function workbookSection() {
   if (!sheetSel) sheetSel = date;
   if (!me && !wbOpen) return `<h2 class="sect" style="margin-top:26px">Control room workbook</h2><p class="muted" style="margin-top:-4px">The day sheets with every hour box, as the controllers fill them in.</p><button class="primary" data-wbopen="1">Show the day sheets</button>`;   // viewers: the big sheet is only drawn when asked for, so the dashboard stays quick on a phone
@@ -2012,7 +2012,7 @@ async function clickH(ev) {
   if (b.dataset.need) { if (!me) return; const L = needList(), t = b.dataset.need, nx = L.includes(t) ? L.filter(x => x !== t) : [...L, t]; if (!nx.length) { toast("Keep at least one document."); return; }
     await put({ id: "dneed", kind: "dneed", ym: "setup", list: NEED_ALL.filter(x => nx.includes(x)) }, `Documents needed per shift: ${nx.join(", ")}`); render(); return; }
   if (b.dataset.fm !== undefined) { fMach = b.dataset.fm; if (tab === "files" && fSub === "files") window.scrollTo(0, 0); render(); return; }
-  if (b.dataset.dd) { dashDay = b.dataset.dd === "live" ? "" : b.dataset.dd; dashM = ""; tab = "now"; render(); window.scrollTo(0, 0); return; }
+  if (b.dataset.dd) { if (sheetDirty && !confirm("This sheet has changes that are not saved. Leave without saving?")) return; sheetDirty = false; dashDay = b.dataset.dd === "live" ? "" : b.dataset.dd; dashM = ""; tab = "now"; sheetSel = date = dashDay || today(); render(); window.scrollTo(0, 0); return; }
   if (b.dataset.ddm) { const m = shiftMonth(dashM || (dashDay || today()).slice(0, 7), +b.dataset.ddm); if (m <= today().slice(0, 7)) { dashM = m; render(); } return; }
   if (b.dataset.fday !== undefined) { fDay = b.dataset.fday; fMach = ""; fFind = ""; render(); window.scrollTo(0, 0); return; }
   if (b.dataset.lib) { if (b.dataset.lib === "up") { if (fFind) fFind = ""; else if (fMach) fMach = ""; else fDay = ""; } else { if (b.dataset.lib === "month") fDay = ""; fMach = ""; fFind = ""; } render(); scrollTo(0, 0); return; }
@@ -2050,7 +2050,7 @@ async function clickH(ev) {
   if (b.dataset.dnav) { date = addDays(date, +b.dataset.dnav); render(); return; }
   if (b.hasAttribute("data-today")) { date = today(); render(); return; }
   if (b.dataset.mnav) { month = shiftMonth(month, +b.dataset.mnav); render(); return; }
-  if (b.dataset.sh) { if (sheetDirty && !confirm("This sheet has changes that are not saved. Leave without saving?")) return; sheetDirty = false; sheetSel = b.dataset.sh; if (sheetSel !== "month") date = sheetSel; render(); document.querySelector(".xltabs")?.scrollIntoView({ block: "start" }); return; }
+  if (b.dataset.sh) { if (sheetDirty && !confirm("This sheet has changes that are not saved. Leave without saving?")) return; sheetDirty = false; sheetSel = b.dataset.sh; if (sheetSel !== "month") { date = sheetSel; if (tab === "now") dashDay = sheetSel === today() ? "" : sheetSel; } render(); document.querySelector(".xltabs")?.scrollIntoView({ block: "start" }); return; }
   if (b.dataset.wbm) { if (sheetDirty && !confirm("This sheet has changes that are not saved. Leave without saving?")) return; sheetDirty = false; const m = shiftMonth((sheetSel === "month" ? date : sheetSel).slice(0, 7), +b.dataset.wbm), last = monthEnd(m) < today() ? monthEnd(m) : today(); date = last; sheetSel = sheetSel === "month" ? "month" : last; render(); return; }
   if (b.dataset.mgr) { showMessage(shiftMessage($("fDay").dataset.date, b.dataset.mgr, true)); return; }
   if (b.dataset.msg) { picDay = $("fDay")?.dataset.date || ""; await showPicture(shiftMessage($("fDay").dataset.date, b.dataset.msg)); return; }
@@ -2157,7 +2157,7 @@ async function submitH(ev) {
   if (f.id === "fSync") { if (!navigator.onLine) { toast("Signing in needs signal."); return; } try { await fire(); await fb.signInWithEmailAndPassword(fb.auth, toLogin(f.elements.e.value), f.elements.p.value); toast("Signed in. The control room now sends to the TKR app by itself."); } catch { toast("Email or password is wrong."); } return; }
 }
 async function changeH(ev) {
-  if (ev.target.dataset?.dddate) { const v = ev.target.value; if (!v || v > today()) return; dashDay = v; dashM = ""; render(); window.scrollTo(0, 0); return; }
+  if (ev.target.dataset?.dddate) { const v = ev.target.value; if (!v || v > today()) return; if (sheetDirty && !confirm("This sheet has changes that are not saved. Leave without saving?")) return; sheetDirty = false; dashDay = v === today() ? "" : v; dashM = ""; sheetSel = date = v; render(); window.scrollTo(0, 0); return; }
   if (ev.target.closest?.("#fDoc") && ["t", "m"].includes(ev.target.name)) { const f = ev.target.form; if (f.elements.t.value === "Checklist" && isRB(f.elements.m.value)) { openEv(preForm(f.elements.m.value, null, f.elements.d.value, f.elements.sh.value), "Pre-use checklist"); return; } }
   if (ev.target.id === "mntPick") { mntDay = ev.target.value || today(); mntFrom = mntTo = null; render(); return; }
   if (ev.target.id === "mntFrom" || ev.target.id === "mntTo") { mntFrom = $("mntFrom").value; mntTo = $("mntTo").value; return; }
@@ -2165,7 +2165,7 @@ async function changeH(ev) {
   if (ev.target.id === "fType") { fType = ev.target.value; render(); return; }
   if (ev.target.dataset?.preswitch) { const f = ev.target.form, t = ev.target.value; if (t !== "Checklist") openEv(docForm(f.elements.eq?.value || f.elements.m?.value || "", f.elements.d.value, f.elements.sh.value, t), "Upload documents"); return; }
   if (ev.target.dataset?.mntimp) { const fl = ev.target.files?.[0]; ev.target.value = ""; if (fl && me) { toast("Importing the pack…"); try { await importPack(fl); } catch (e) { console.warn(e); toast("The pack couldn't be imported."); } } return; }
-  if (ev.target.dataset?.shdate) { const v = ev.target.value; if (!v || v > today()) return; if (sheetDirty && !confirm("This sheet has changes that are not saved. Leave without saving?")) return; sheetDirty = false; sheetSel = v; date = v; render(); return; }
+  if (ev.target.dataset?.shdate) { const v = ev.target.value; if (!v || v > today()) return; if (sheetDirty && !confirm("This sheet has changes that are not saved. Leave without saving?")) return; sheetDirty = false; sheetSel = v; date = v; if (tab === "now") dashDay = v === today() ? "" : v; render(); return; }
   if (!me) return;
   const t = ev.target;
   if (t.dataset.cell !== undefined) { const [mc, h] = t.dataset.cell.split("|"); await setCell($("fDay").dataset.date, mc, +h, t.value); render(); app.querySelector(`select[data-cell="${CSS.escape(t.dataset.cell)}"]`)?.focus({ preventScroll: true }); return; }
