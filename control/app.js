@@ -269,13 +269,13 @@ function render() {
   $("who").innerHTML = me ? `${esc(me.name)} · <button class="sm ghost" data-logout="swap" style="min-height:36px;padding:2px 12px">Change controller</button><button class="sm danger" data-logout style="min-height:36px;padding:2px 12px">Log out</button>` : "";
   if (!me && viewer) { $("who").innerHTML = `Viewing only · <button class="sm" data-unview="1" style="min-height:36px;padding:2px 12px">Controller sign-in</button>`;
     const ws = app.querySelector(".xlsheet")?.scrollTop, wl = app.querySelector(".xlsheet")?.scrollLeft; if (MNT) { if (!["mnt", "pre"].includes(tab)) tab = "mnt"; } else if (tab !== "files") tab = "now";
-    const vh = MNT ? tabBar(MNT_TABS, tab) + `<div class="ro">${tab === "pre" ? preView() : maintView()}</div>` : tabBar([["now", "Dashboard", "deploy"], ["files", "Documents", "docs"]], tab) + `<div class="ro">${tab === "files" ? filesView() : nowView()}</div>`;
+    const vh = MNT ? tabBar(MNT_TABS, tab) + `<div class="ro">${tab === "pre" ? preView() : maintView()}</div>` : tabBar([["now", "Dashboard", "deploy"], ["files", "Documents", "docs"]], tab) + `<div class="ro">${tab === "files" ? filesView() : (dashDay ? dashDayView(dashDay) : nowView()) + dashCal()}</div>`;
     if (vh === lastHtml && app.firstChild) return;   // nothing changed: leave the page alone (no redraw while someone is reading)
     lastHtml = vh; app.innerHTML = vh; afterRender(app); topBars(app);
     const w = app.querySelector(".xlsheet"); if (w && ws != null) { w.scrollTop = ws; w.scrollLeft = wl; } return; }
   if (!me) { lastHtml = ""; app.innerHTML = `<div class="card viewcard"><b>Just want to see the machines?</b><span class="muted">Anyone can view the live board and the hours. Only controllers can change them.</span><button class="primary" data-view="1">View the dashboard</button></div>` + gateView(); return; }
   let body = "";
-  if (tab === "now") body = nowView(); if (tab === "avail") body = availView(); if (tab === "docs") body = docsView(); if (tab === "files") body = filesView();
+  if (tab === "now") body = (dashDay ? dashDayView(dashDay) : nowView()) + dashCal(); if (tab === "avail") body = availView(); if (tab === "docs") body = docsView(); if (tab === "files") body = filesView();
   if (askMail && me && !me.admin) body = mailToView();
   else if (tab === "req") body = reqView();
   if (tab === "pre") body = preView(); if (tab === "mnt") body = maintView(); if (tab === "inv") body = invView(); if (tab === "export") body = exportView(); if (tab === "settings") body = settingsView();
@@ -330,6 +330,24 @@ function chkMonthCard() { const m0 = today().slice(0, 7), now = Date.now(), { d:
   const T = rows.reduce((a, r) => ({ n: a.n + r.n, due: a.due + r.due }), { n: 0, due: 0 }), pc = r => r.due ? Math.round(r.n / r.due * 100) : 0;
   return `<section class="card chkm"><div class="row" style="justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px"><h2 style="margin:0">Checklists received · ${monthName(m0)}</h2><span class="muted"><b>${T.n}</b> of ${T.due} machine shifts so far (${pc(T)}%)</span></div>
     <div class="chkm-grid">${rows.map(r => `<button class="chkm-t ${!r.due ? "" : pc(r) >= 90 ? "good" : pc(r) >= 60 ? "mid" : "low"}" data-tab="files" data-chkm="${esc(r.m)}"><b>${esc(r.m)}</b><span class="n">${r.n}<small>/${r.due}</small></span><i style="width:${pc(r)}%"></i><small>${r.due ? pc(r) + "% of shifts" : "not on site"}</small></button>`).join("")}</div></section>`; }
+/* dashboard for any day: pick it in the calendar strip at the bottom; "Live" goes back to now */
+let dashDay = "", dashM = "";
+function dashCal() { const m = dashM || (dashDay || today()).slice(0, 7), days = []; for (let x = m + "-01"; x <= monthEnd(m); x = addDays(x, 1)) days.push(x);
+  return `<div class="xltabs dashcal"><button data-ddm="-1" aria-label="Month before">‹</button><b>${monthName(m)}</b><button data-ddm="1" aria-label="Next month" ${m >= today().slice(0, 7) ? "disabled" : ""}>›</button>
+    <label class="xtcal" title="Go to any date"><input type="date" data-dddate="1" value="${dashDay || today()}" max="${today()}"></label>
+    <button class="xt ${!dashDay ? "on" : ""}" data-dd="live">● Live now</button>${days.map(x => `<button class="xt ${dashDay === x ? "on" : ""}" data-dd="${x}" ${x > today() ? "disabled" : ""}>${dow(x)} ${x.slice(8)}</button>`).join("")}</div>`; }
+function dashDayView(d) {
+  const F = fleet(d), ALL = F.flatMap(([, L]) => L), T = fleetSum(ALL, m => daySum(m, d)), TD = fleetSum(ALL, m => shiftSum(m, d, "Day")), TN = fleetSum(ALL, m => shiftSum(m, d, "Night"));
+  const docs = R("doc").filter(x => x.date === d), chk = new Set([...R("pre").filter(p => p.date === d).map(p => p.machine + p.shift), ...docs.filter(x => /checklist/i.test(x.type || "")).map(x => x.machine + x.shift)]);
+  const cell = (mc, sh) => { const s = shiftSum(mc, d, sh), E = evsIn(mc, d, sh).filter(e => e.type === "BD" || e.type === "PM"), M = meterOf(d, mc, sh), hrs = M.close !== undefined && M.close !== "" && M.open !== undefined && M.open !== "" ? +M.close - +M.open : null;
+    return `<td class="${s.BD ? "bad" : ""}">${s.avail + s.down ? `<b>${pcOf(s)}</b><br><small>avail ${hm(s.avail)}${s.BD ? " · BD " + hm(s.BD) : ""}${s.PM ? " · PM " + hm(s.PM) : ""}${hrs != null ? " · " + hrs + " hrs" : ""}</small>` : "-"}${E.length ? `<br><small class="muted">${E.map(e => `${e.type} ${hhmm(e.start)}–${e.end ? hhmm(e.end) : "…"} ${esc(e.reason || "")}`).join("<br>")}</small>` : ""}</td><td style="text-align:center">${chk.has(mc + sh) ? "✓" : "-"}</td>`; };
+  return pageHead("Control room · dashboard", `${dow(d)} ${fmt(d)}`, "Machine availability, breakdowns, job cards and checklists for this day", `<button data-dd="live">● Back to live</button>`, "")
+    + `<div class="tiles ctiles"><div class="tile good"><div class="l">Available</div><div class="n">${pcOf(T)}</div><div class="s">whole day · day shift ${pcOf(TD)} · night shift ${pcOf(TN)}</div></div>
+      <div class="tile ${T.BD ? "alert" : ""}"><div class="l">Breakdown</div><div class="n">${hm(T.BD)}</div><div class="s">hours lost to breakdowns</div></div>
+      <div class="tile"><div class="l">Maintenance</div><div class="n">${hm(T.PM)}</div><div class="s">planned maintenance hours</div></div>
+      <div class="tile"><div class="l">Documents</div><div class="n">${docs.length}</div><div class="s">${docs.filter(x => x.type === "Job card").length} job cards · ${chk.size} checklists</div></div></div>`
+    + `<section class="card"><div style="overflow-x:auto"><table class="mini"><thead><tr><th>Machine</th><th>Day shift</th><th>Checklist</th><th>Night shift</th><th>Checklist</th></tr></thead><tbody>${F.map(([g, L]) => `<tr><td colspan="5" style="background:#262626;color:var(--gold);font-weight:700">${esc(g)}</td></tr>` + L.map(mc => `<tr><td><b>${esc(mc)}</b></td>${cell(mc, "Day")}${cell(mc, "Night")}</tr>`).join("")).join("")}</tbody></table></div></section>`
+    + bdDayCard(d); }
 function nowView() {
   const F = fleet(), ALL = F.flatMap(([, L]) => L).filter(m => !offNow(m)), nOff = F.flatMap(([, L]) => L).length - ALL.length, open = evs().filter(e => !e.end).sort((a, b) => toMs(a.start) - toMs(b.start));
   const { d: sd, sh: ssh } = shiftNow(), ssd = sd, sssh = ssh, shT = fleetSum(ALL, m => shiftSum(m, sd, ssh)), dayT = fleetSum(ALL, m => daySum(m, sd));
@@ -915,7 +933,7 @@ const shOf = ms => { const h = new Date(ms).getHours(); return h >= 6 && h < 18 
 const dayOfMs = ms => { const t = new Date(ms); if (t.getHours() < 6) t.setDate(t.getDate() - 1); return ymd(t); };
 /* breakdowns and maintenance that touch a day (06:00 to 06:00), one line per stop */
 /* dashboard: today's breakdowns and planned maintenance with their job cards. The controller uploads, anyone downloads */
-function bdDayCard() { const d = dayOfMs(Date.now()), E = mntEvents(d), miss = E.filter(e => !mntDocs(e, d).some(x => x.type === "Job card")).length;
+function bdDayCard(d0) { const d = d0 || dayOfMs(Date.now()), E = mntEvents(d), miss = E.filter(e => !mntDocs(e, d).some(x => x.type === "Job card")).length;
   return `<h2 class="secth">Breakdowns and job cards · ${fmt(d)}</h2><section class="card bdday">
     <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px"><b>${E.filter(e => e.type === "BD").length} breakdown${E.filter(e => e.type === "BD").length === 1 ? "" : "s"} · ${E.filter(e => e.type === "PM").length} planned maintenance · job cards ${E.length - miss}/${E.length}</b>
       ${E.length ? `<button class="sm primary" data-mntpdf="Job card">⬇ Today's job cards (PDF)</button><button class="sm" data-mntpdf="">⬇ Job cards, quotes and reqs (PDF)</button>` : ""}</div>
@@ -1920,7 +1938,7 @@ async function clickH(ev) {
   const vb = ev.target.closest("[data-view],[data-unview]");
   if (ev.target.closest("[data-wbopen]")) { wbOpen = true; render(); return; }
   if (vb) { viewer = !!vb.dataset.view; if (!viewer) { pinFor = null; adminStep = ""; } render(); if (viewer) syncNow(false).then(() => { if (viewer && !me) render(); }); return; }
-  if (!me) { if (viewer) { if (sheetClick(ev, app)) return; const b = ev.target.closest("[data-sh],[data-wbm],[data-tab],[data-ddl],[data-dview],[data-dzip],[data-fzip],[data-mnav],[data-fsub],[data-fpick],[data-fm],[data-fday],[data-ft],[data-lib],[data-rpdf]"); if (!b) return; } }   // viewing only: nothing can be changed
+  if (!me) { if (viewer) { if (sheetClick(ev, app)) return; const b = ev.target.closest("[data-sh],[data-wbm],[data-tab],[data-ddl],[data-dview],[data-dzip],[data-fzip],[data-mnav],[data-fsub],[data-fpick],[data-fm],[data-fday],[data-ft],[data-lib],[data-rpdf],[data-dd],[data-ddm]"); if (!b) return; } }   // viewing only: nothing can be changed
   const hb = ev.target.closest("[data-hcell]"); if (hb) { if (!me) return; cellMenu(hb); return; }
   if (sheetClick(ev, app)) return;
   const ne = ev.target.closest("[data-newev]"); if (ne) { openEv(evForm({}, ne.dataset.newev), "Log breakdown"); return; }
@@ -1967,6 +1985,8 @@ async function clickH(ev) {
   if (b.dataset.need) { if (!me) return; const L = needList(), t = b.dataset.need, nx = L.includes(t) ? L.filter(x => x !== t) : [...L, t]; if (!nx.length) { toast("Keep at least one document."); return; }
     await put({ id: "dneed", kind: "dneed", ym: "setup", list: NEED_ALL.filter(x => nx.includes(x)) }, `Documents needed per shift: ${nx.join(", ")}`); render(); return; }
   if (b.dataset.fm !== undefined) { fMach = b.dataset.fm; if (tab === "files" && fSub === "files") window.scrollTo(0, 0); render(); return; }
+  if (b.dataset.dd) { dashDay = b.dataset.dd === "live" ? "" : b.dataset.dd; dashM = ""; tab = "now"; render(); window.scrollTo(0, 0); return; }
+  if (b.dataset.ddm) { const m = shiftMonth(dashM || (dashDay || today()).slice(0, 7), +b.dataset.ddm); if (m <= today().slice(0, 7)) { dashM = m; render(); } return; }
   if (b.dataset.fday !== undefined) { fDay = b.dataset.fday; fMach = ""; fFind = ""; render(); window.scrollTo(0, 0); return; }
   if (b.dataset.lib) { if (b.dataset.lib === "up") { if (fFind) fFind = ""; else if (fMach) fMach = ""; else fDay = ""; } else { if (b.dataset.lib === "month") fDay = ""; fMach = ""; fFind = ""; } render(); scrollTo(0, 0); return; }
   if (b.dataset.ft !== undefined) { fType = b.dataset.ft && fType !== b.dataset.ft ? b.dataset.ft : ""; render(); return; }
@@ -1999,7 +2019,7 @@ async function clickH(ev) {
     try { await navigator.clipboard.writeText(t); toast("List copied. Paste it in WhatsApp."); } catch { openEv(`<textarea style="width:100%;min-height:300px">${esc(t)}</textarea>`, "Job cards needed"); } return; }
   if (b.dataset.prewa !== undefined) { const t = preWhatsApp(); try { await navigator.clipboard.writeText(t); toast("Summary copied. Paste it in WhatsApp."); } catch { openEv(`<textarea style="width:100%;min-height:300px">${esc(t)}</textarea>`, "WhatsApp summary"); } return; }
   if (b.dataset.prefix) { await preFixed(b.dataset.prefix); return; }
-  if (b.dataset.tab) { if (b.dataset.tab === "files") { fDay = ""; fMach = ""; fFind = ""; } tab = b.dataset.tab; closeSheet(app); render(); scrollTo(0, 0); return; }
+  if (b.dataset.tab) { if (b.dataset.tab === "files") { fDay = ""; fMach = ""; fFind = ""; } if (b.dataset.tab === "now" && tab === "now") dashDay = ""; tab = b.dataset.tab; closeSheet(app); render(); scrollTo(0, 0); return; }
   if (b.dataset.dnav) { date = addDays(date, +b.dataset.dnav); render(); return; }
   if (b.hasAttribute("data-today")) { date = today(); render(); return; }
   if (b.dataset.mnav) { month = shiftMonth(month, +b.dataset.mnav); render(); return; }
@@ -2110,6 +2130,7 @@ async function submitH(ev) {
   if (f.id === "fSync") { if (!navigator.onLine) { toast("Signing in needs signal."); return; } try { await fire(); await fb.signInWithEmailAndPassword(fb.auth, toLogin(f.elements.e.value), f.elements.p.value); toast("Signed in. The control room now sends to the TKR app by itself."); } catch { toast("Email or password is wrong."); } return; }
 }
 async function changeH(ev) {
+  if (ev.target.dataset?.dddate) { const v = ev.target.value; if (!v || v > today()) return; dashDay = v; dashM = ""; render(); window.scrollTo(0, 0); return; }
   if (ev.target.closest?.("#fDoc") && ["t", "m"].includes(ev.target.name)) { const f = ev.target.form; if (f.elements.t.value === "Checklist" && isRB(f.elements.m.value)) { openEv(preForm(f.elements.m.value, null, f.elements.d.value, f.elements.sh.value), "Pre-use checklist"); return; } }
   if (ev.target.id === "mntPick") { mntDay = ev.target.value || today(); mntFrom = mntTo = null; render(); return; }
   if (ev.target.id === "mntFrom" || ev.target.id === "mntTo") { mntFrom = $("mntFrom").value; mntTo = $("mntTo").value; return; }
@@ -2498,7 +2519,7 @@ function syncCardOld() {
 }
 addEventListener("online", () => syncNow(false));
 setInterval(() => { closeCarried().then(n => { if (n && me) render(); }); if (navigator.onLine && !sync.busy) syncNow(false).then(() => { if (me && (tab === "export" || tab === "req")) render(); }); }, 20000);   // keep every PC up to date
-setInterval(() => { if ((tab === "now" || tab === "day") && canRedraw()) render(); }, 60000);   // live times on the board
+setInterval(() => { if ((tab === "now" && !dashDay || tab === "day") && canRedraw()) render(); }, 60000);   // live times on the board
 
 /* ---------- Excel for one month: the same sheets as the control room workbook ---------- */
 /* ---------- Availability and breakdown report: every machine, the reasons and their share, every breakdown shift by shift ---------- */

@@ -328,3 +328,7 @@ td.lt .pittick{display:flex!important;margin:4px 0 0;width:max-content}
 .xltop{overflow-x:auto;overflow-y:hidden;height:18px;position:sticky;top:0;z-index:5;background:#1b1f1e;scrollbar-width:auto;scrollbar-color:#d4a12a #1b1f1e}
 .xltop>div{height:1px}
 .xltop::-webkit-scrollbar{height:16px}.xltop::-webkit-scrollbar-thumb{background:#d4a12a;border-radius:8px;border:3px solid #1b1f1e}.xltop::-webkit-scrollbar-track{background:#1b1f1e}
+/* dashboard: day calendar strip fixed at the bottom of the window */
+.xltabs.dashcal{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:20;border-bottom:0;border-top:3px solid #d4a12a;background:#1b1f1d;padding:4px 8px calc(4px + env(safe-area-inset-bottom,0px))}
+.xltabs.dashcal .xt{border-radius:0 0 8px 8px}
+body:has(.dashcal) #app{padding-bottom:70px}
