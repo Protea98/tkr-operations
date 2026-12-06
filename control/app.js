@@ -262,8 +262,8 @@ let lastHtml = "";
 function topBars(root) { for (const w of root.querySelectorAll(".xlwrap")) { if (w.previousElementSibling?.classList.contains("xltop")) continue;
     const t = document.createElement("div"); t.className = "xltop"; t.innerHTML = "<div></div>"; w.before(t);
     const size = () => { t.firstChild.style.width = w.scrollWidth + "px"; t.hidden = w.scrollWidth <= w.clientWidth + 2; }; size(); new ResizeObserver(size).observe(w);
-    let lock = false; t.addEventListener("scroll", () => { if (lock) { lock = false; return; } lock = true; w.scrollLeft = t.scrollLeft; }, { passive: true });
-    w.addEventListener("scroll", () => { if (lock) { lock = false; return; } lock = true; t.scrollLeft = w.scrollLeft; }, { passive: true }); } }
+    t.addEventListener("scroll", () => { if (Math.abs(w.scrollLeft - t.scrollLeft) > 1) w.scrollLeft = t.scrollLeft; }, { passive: true });
+    w.addEventListener("scroll", () => { if (Math.abs(w.scrollLeft - t.scrollLeft) > 1) t.scrollLeft = w.scrollLeft; }, { passive: true }); } }
 function render() {
   if (MNT && !["mnt", "pre"].includes(tab)) tab = "mnt";
   $("who").innerHTML = me ? `${esc(me.name)} · <button class="sm ghost" data-logout="swap" style="min-height:36px;padding:2px 12px">Change controller</button><button class="sm danger" data-logout style="min-height:36px;padding:2px 12px">Log out</button>` : "";
