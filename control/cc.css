@@ -324,3 +324,7 @@ td.lt .pittick{display:flex!important;margin:4px 0 0;width:max-content}
 .xlwrap::-webkit-scrollbar{height:16px;width:12px}.xlwrap::-webkit-scrollbar-thumb{background:#d4a12a;border-radius:8px;border:3px solid #1b1f1e}.xlwrap::-webkit-scrollbar-track{background:#1b1f1e}
 .sheet-body{scrollbar-width:auto}
 .xlwrap table.xl thead th{position:sticky;top:0;z-index:2}
+/* yellow sideways scroll bar on top of each day-sheet table */
+.xltop{overflow-x:auto;overflow-y:hidden;height:18px;position:sticky;top:0;z-index:5;background:#1b1f1e;scrollbar-width:auto;scrollbar-color:#d4a12a #1b1f1e}
+.xltop>div{height:1px}
+.xltop::-webkit-scrollbar{height:16px}.xltop::-webkit-scrollbar-thumb{background:#d4a12a;border-radius:8px;border:3px solid #1b1f1e}.xltop::-webkit-scrollbar-track{background:#1b1f1e}

@@ -258,6 +258,12 @@ const MNT_TABS0 = [["mnt", "Breakdowns and job cards", "settings"], ["pre", "Pre
 let MNT_TABS = MNT_TABS0;
 const tabs = () => { if (MNT) { const n = mntWaiting().length; return MNT_TABS = [["mnt", `Breakdowns and job cards${n ? ` (${n} waiting)` : ""}`, "settings"], MNT_TABS0[1]]; } const n = pendingReqs(); return [TABS[0], TABS[1], ["req", `Change requests${n ? ` (${n})` : ""}`, "missing"], ...TABS.slice(2)]; };
 let lastHtml = "";
+/* the yellow sideways scroll bar also sits on top of each day-sheet table (day and night shift), moving together with the one at the bottom */
+function topBars(root) { for (const w of root.querySelectorAll(".xlwrap")) { if (w.previousElementSibling?.classList.contains("xltop")) continue;
+    const t = document.createElement("div"); t.className = "xltop"; t.innerHTML = "<div></div>"; w.before(t);
+    const size = () => { t.firstChild.style.width = w.scrollWidth + "px"; t.hidden = w.scrollWidth <= w.clientWidth + 2; }; size(); new ResizeObserver(size).observe(w);
+    let lock = false; t.addEventListener("scroll", () => { if (lock) { lock = false; return; } lock = true; w.scrollLeft = t.scrollLeft; }, { passive: true });
+    w.addEventListener("scroll", () => { if (lock) { lock = false; return; } lock = true; t.scrollLeft = w.scrollLeft; }, { passive: true }); } }
 function render() {
   if (MNT && !["mnt", "pre"].includes(tab)) tab = "mnt";
   $("who").innerHTML = me ? `${esc(me.name)} · <button class="sm ghost" data-logout="swap" style="min-height:36px;padding:2px 12px">Change controller</button><button class="sm danger" data-logout style="min-height:36px;padding:2px 12px">Log out</button>` : "";
@@ -265,7 +271,7 @@ function render() {
     const ws = app.querySelector(".xlsheet")?.scrollTop, wl = app.querySelector(".xlsheet")?.scrollLeft; if (MNT) { if (!["mnt", "pre"].includes(tab)) tab = "mnt"; } else if (tab !== "files") tab = "now";
     const vh = MNT ? tabBar(MNT_TABS, tab) + `<div class="ro">${tab === "pre" ? preView() : maintView()}</div>` : tabBar([["now", "Dashboard", "deploy"], ["files", "Documents", "docs"]], tab) + `<div class="ro">${tab === "files" ? filesView() : nowView()}</div>`;
     if (vh === lastHtml && app.firstChild) return;   // nothing changed: leave the page alone (no redraw while someone is reading)
-    lastHtml = vh; app.innerHTML = vh; afterRender(app);
+    lastHtml = vh; app.innerHTML = vh; afterRender(app); topBars(app);
     const w = app.querySelector(".xlsheet"); if (w && ws != null) { w.scrollTop = ws; w.scrollLeft = wl; } return; }
   if (!me) { lastHtml = ""; app.innerHTML = `<div class="card viewcard"><b>Just want to see the machines?</b><span class="muted">Anyone can view the live board and the hours. Only controllers can change them.</span><button class="primary" data-view="1">View the dashboard</button></div>` + gateView(); return; }
   let body = "";
@@ -275,7 +281,7 @@ function render() {
   if (tab === "pre") body = preView(); if (tab === "mnt") body = maintView(); if (tab === "inv") body = invView(); if (tab === "export") body = exportView(); if (tab === "settings") body = settingsView();
   const tabsX = app.querySelector(".xltabs")?.scrollLeft ?? null, ws = app.querySelector(".xlsheet")?.scrollTop, wl = app.querySelector(".xlsheet")?.scrollLeft, py = scrollY, px = scrollX, XW = [...app.querySelectorAll(".xlwrap,.tbl")].map(e => [e.scrollLeft, e.scrollTop]);
   const html = tabBar(tabs(), tab) + body; if (html === lastHtml && app.firstChild) return;   // nothing changed: leave the page as it is (no redraw, no flicker)
-  lastHtml = html; app.innerHTML = html; afterRender(app);
+  lastHtml = html; app.innerHTML = html; afterRender(app); topBars(app);
   const w = app.querySelector(".xlsheet"); if (w && ws != null) { w.scrollTop = ws; w.scrollLeft = wl; }
   [...app.querySelectorAll(".xlwrap,.tbl")].forEach((e, i) => { if (XW[i]) { e.scrollLeft = XW[i][0]; e.scrollTop = XW[i][1]; } });
   { const T = app.querySelector(".xltabs"); if (T) { if (tabsX != null) T.scrollLeft = tabsX; const on = T.querySelector(".xt.on"); if (on && (on.offsetLeft < T.scrollLeft || on.offsetLeft + on.offsetWidth > T.scrollLeft + T.clientWidth)) T.scrollLeft = on.offsetLeft - T.clientWidth / 2 + on.offsetWidth / 2; } }   // the day tabs stay where they were, and the picked day is always in view
