@@ -1351,16 +1351,17 @@ function viewFleet(v) { const F = fleet(), { d, sh } = shiftNow();
   if (v === "cem") return [["Cementation bus", F.flatMap(([, L]) => L).filter(mc => cemBuses().includes(mc))]];
   if (v === "rest") return F.filter(([g]) => !/drill/i.test(g)).map(([g, L]) => [/rock/i.test(g) ? "Rompad peckers" : g, L.filter(mc => !cemBuses().includes(mc) && !(/rock/i.test(g) && areaOf(d, mc, sh) === "Pit project"))]).filter(([, L]) => L.length);
   return F; }
-let picDay = "";
+let picDay = "", picSh = "";
 async function statusPicture(view = "one") {
   const F = viewFleet(view), ALL = F.flatMap(([, L]) => L).filter(m => !offNow(m)), { d: sd, sh: ssh } = shiftNow(), shT = fleetSum(ALL, m => shiftSum(m, sd, ssh));
   const st = m => { const x = stateNow(m); return x === "?" ? "OP" : x; }, cnt = k => ALL.filter(m => st(m) === k).length, now = Date.now();
   const COL = { OP: "#2f8a55", SB: "#c79a2e", BD: "#c0392b", PM: "#2f6fb5", NU: "#777", OFF: "#555" }, LBL = { OP: "Operational", SB: "Refuelling", BD: "Breakdown", PM: "Maintenance", NU: "Not in use", OFF: "Not on site" };
   const slotOf = t => { const z = new Date(t), hr = z.getHours(), dd = ymd(z); return hr >= 6 ? [dd, hr] : [addDays(dd, -1), hr + 24]; };   // a clock hour as (shift day, hour box)
   const pd = picDay || dashDay, pick = pd && pd < today() ? pd : "", cur0 = Math.floor(now / 36e5) * 36e5, SL = [];   // 24 hour boxes: the picked day 06:00–06:00, or the last 24 hours up to the hour running now
-  for (let k = 0; k < 24; k++) SL.push(slotOf(pick ? hStart(pick, 6) + k * 36e5 : cur0 - (23 - k) * 36e5));
-  const W = 1500, P = 28, NW = 132, SW = 330, HX = P + NW + SW, HRL = SL, HG = 3, HW = (W - P - HX - HG * (HRL.length - 1)) / HRL.length, RH = 40;
-  const dayT = pick ? fleetSum(ALL, m => daySum(m, pick)) : null;
+  const one = pick && picSh ? picSh : "";   // a past day's Day or Night shift button: that shift only
+  if (one) for (const h of HRS(one)) SL.push([pick, h]); else for (let k = 0; k < 24; k++) SL.push(slotOf(pick ? hStart(pick, 6) + k * 36e5 : cur0 - (23 - k) * 36e5));
+  const W = one ? 1200 : 1500, P = 28, NW = 132, SW = 330, HX = P + NW + SW, HRL = SL, HG = 3, HW = (W - P - HX - HG * (HRL.length - 1)) / HRL.length, RH = 40;
+  const sumOf = m => one ? shiftSum(m, pick, one) : daySum(m, pick), dayT = pick ? fleetSum(ALL, sumOf) : null;
   const whyOf = m => { const r0 = reasonNow(m); if (r0) return r0; let [d2, s2] = [sd, ssh]; for (let i = 0; i < 28; i++) { const n = (byId(`hr_${d2}_${m}`)?.notes?.[s2] || "").trim(); if (n) return n; [d2, s2] = prevShift(d2, s2); }   // the comment typed for it, up to 14 days back
     const e = evs().filter(q => q.machine === m && q.reason && toMs(q.start) <= now && toMs(q.start) > now - 14 * 864e5).sort((p2, q2) => toMs(q2.start) - toMs(p2.start))[0]; return e ? e.reason.trim() : ""; };
   const sinceOf = (m, t0) => downSince(m, t0);
@@ -1376,9 +1377,9 @@ async function statusPicture(view = "one") {
   x.fillStyle = T.bg; x.fillRect(0, 0, W, H);
   try { const img = new Image(); img.src = "../icons/logo-96.png"; await img.decode(); x.save(); x.beginPath(); x.arc(P + 26, 44, 26, 0, 7); x.clip(); x.drawImage(img, P, 18, 52, 52); x.restore(); } catch {}
   font(700, 26); x.fillStyle = T.fg; x.fillText(`Control Room – ${(PIC_VIEWS.find(q => q[0] === view) || [, "machine status"])[1]}`, P + 66, 40);
-  font(500, 15); x.fillStyle = T.muted; x.fillText(pick ? `TKR Operations · Tharisa · ${dow(pick)} ${fmt(pick)} · whole day 06:00 – 06:00` : `TKR Operations · Tharisa · last 24 hours to ${dow(today())} ${fmt(today())} ${tOf(now)} · ${ssh} shift`, P + 66, 64);
+  font(500, 15); x.fillStyle = T.muted; x.fillText(pick ? `TKR Operations · Tharisa · ${dow(pick)} ${fmt(pick)} · ${one ? one + " shift " + (one === "Day" ? "06:00 – 18:00" : "18:00 – 06:00") : "whole day 06:00 – 06:00"}` : `TKR Operations · Tharisa · last 24 hours to ${dow(today())} ${fmt(today())} ${tOf(now)} · ${ssh} shift`, P + 66, 64);
   x.fillStyle = T.line; x.fillRect(P, 86, W - P * 2, 1);
-  const MA = ALL.map(m => mtdSum(m)).reduce((a2, q) => ({ avail: a2.avail + q.avail, down: a2.down + q.down }), { avail: 0, down: 0 }), tiles = [["AVAILABLE", pcOf(pick ? dayT : shT), pick ? "whole day" : "this shift", T.ok], ["MONTH TO DATE", pcOf(MA), "since 01/" + today().slice(5, 7), T.ok], ["WORKING", `${cnt("OP") + cnt("SB")}/${ALL.length}`, cnt("SB") ? `${cnt("SB")} refuelling` : "machines", T.fg], ["BREAKDOWN", String(cnt("BD")), "now", cnt("BD") ? T.bad : T.fg], ["MAINTENANCE", String(cnt("PM")), "now", T.fg]];
+  const MA = ALL.map(m => mtdSum(m)).reduce((a2, q) => ({ avail: a2.avail + q.avail, down: a2.down + q.down }), { avail: 0, down: 0 }), tiles = [["AVAILABLE", pcOf(pick ? dayT : shT), pick ? (one ? one.toLowerCase() + " shift" : "whole day") : "this shift", T.ok], ["MONTH TO DATE", pcOf(MA), "since 01/" + today().slice(5, 7), T.ok], ...(pick ? (() => { const Q = ALL.map(m => sumOf(m) || { BD: 0, PM: 0 }), nb = Q.filter(q => q.BD > 0).length, np = Q.filter(q => q.PM > 0).length, lb = one ? "this shift" : "this day"; return [["NO BREAKDOWN", `${ALL.length - nb}/${ALL.length}`, lb, T.fg], ["BREAKDOWN", String(nb), lb, nb ? T.bad : T.fg], ["MAINTENANCE", String(np), lb, T.fg]]; })() : [["WORKING", `${cnt("OP") + cnt("SB")}/${ALL.length}`, cnt("SB") ? `${cnt("SB")} refuelling` : "machines", T.fg], ["BREAKDOWN", String(cnt("BD")), "now", cnt("BD") ? T.bad : T.fg], ["MAINTENANCE", String(cnt("PM")), "now", T.fg]])];
   const TW = (W - P * 2 - (tiles.length - 1) * 10) / tiles.length; tiles.forEach(([l, n, sub, col], i) => { const X = P + i * (TW + 10), Y = 102; box(X, Y, TW, 76, 12, T.panel, T.line);
     font(600, 12); x.fillStyle = T.muted; x.fillText(l.split("").join(String.fromCharCode(8202)), X + 14, Y + 24); font(700, 32); x.fillStyle = col; x.fillText(n, X + 14, Y + 62); font(400, 13); x.fillStyle = T.muted; const sw = x.measureText(sub).width; x.fillText(sub, X + TW - 14 - sw, Y + 62); });
   const HC = { OP: ["#1f4d33", "#2e7d4f"], SB: ["#4d4116", "#a8892c"], BD: ["#6b1f19", "#b3402f"], PM: ["#1d3a5f", "#3b6ea8"] };   // same as the hour board
@@ -1401,7 +1402,7 @@ async function statusPicture(view = "one") {
   let y = 228;
   const wrap = (t, w, max) => { const out = []; let ln = ""; for (const wd of String(t).split(/\s+/)) { const t2 = ln ? ln + " " + wd : wd; if (x.measureText(t2).width > w && ln) { out.push(ln); ln = wd; } else ln = t2; } if (ln) out.push(ln);
     if (out.length > max) { out.length = max; out[max - 1] = fit(out[max - 1] + " …", w); } return out; };
-  const rowInfo = m => { if (pick) { const q = daySum(m, pick) || { avail: 0, BD: 0, PM: 0 }, E = [...evsIn(m, pick, "Day"), ...evsIn(m, pick, "Night")].filter(e => e.type === "BD" || e.type === "PM"), t = q.BD ? "BD" : q.PM ? "PM" : "OP";
+  const rowInfo = m => { if (pick) { const q = sumOf(m) || { avail: 0, BD: 0, PM: 0 }, E = (one ? evsIn(m, pick, one) : [...evsIn(m, pick, "Day"), ...evsIn(m, pick, "Night")]).filter(e => e.type === "BD" || e.type === "PM"), t = q.BD ? "BD" : q.PM ? "PM" : "OP";
       const head = `Available ${hm(q.avail)}${q.BD ? " · breakdown " + hm(q.BD) : ""}${q.PM ? " · maintenance " + hm(q.PM) : ""}`; font(400, 13);
       const WL = wrap([...new Set(E.map(e => `${hhmm(e.start)}–${e.end ? hhmm(e.end) : "…"} ${e.reason || ""}`.trim()))].join("; "), SW - 12, 3); return { t, head, WL, PL: [], h: Math.max(RH + 8, 66, 30 + WL.length * 17 + 6) }; }
     const t = offNow(m) ? "OFF" : st(m), dn = ["BD", "PM"].includes(t), why = t !== "OP" ? whyOf(m) : "", sc = dn ? sinceOf(m, t) : null, e = dn ? statusNow(m) : null;   // everything about the machine on its own row
@@ -1437,7 +1438,7 @@ async function showPicture(text, view = "one") {
         try { await put({ ...(byId("views") || { id: "views", kind: "views", ym: "setup" }), cem }, `Cementation bus set: ${cem.join(", ")}`); } catch { toast("Only the controller on duty or an admin can set this."); return; } showPicture(text, "cem"); } };
     document.body.appendChild(d); return; }
   const c = await statusPicture(view), url = c.toDataURL("image/jpeg", 0.9);
-  const name = `TKR_${(PIC_VIEWS.find(q => q[0] === view) || [, "Control Room"])[1].replace(/\s+/g, "_")}_${(picDay || dashDay) && (picDay || dashDay) < today() ? (picDay || dashDay) + "_whole_day" : today() + "_" + tOf(Date.now()).replace(":", "")}.jpg`;
+  const name = `TKR_${(PIC_VIEWS.find(q => q[0] === view) || [, "Control Room"])[1].replace(/\s+/g, "_")}_${(picDay || dashDay) && (picDay || dashDay) < today() ? (picDay || dashDay) + (picDay && picSh ? "_" + picSh.toLowerCase() + "_shift" : "_whole_day") : today() + "_" + tOf(Date.now()).replace(":", "")}.jpg`;
   d.innerHTML = `<div style="max-width:620px;width:100%"><div class="big">Status picture</div>${tabsP}${view === "cem" ? `<p class="muted" style="margin:0 0 8px">Cementation bus: ${cemBuses().map(esc).join(", ")}</p>` : ""}<img src="${url}" alt="Machine status picture" style="width:100%;border-radius:10px;border:1px solid #333;max-height:60vh;object-fit:contain;background:#121413">
     <div class="row" style="margin-top:10px;gap:6px"><button class="primary" data-p="share" style="flex:1">Send to WhatsApp</button><button data-p="dl" style="flex:1">Download picture</button><button data-p="text" style="flex:1">Copy message text</button><button class="ghost" data-p="x" style="flex:1">Close</button></div></div>`;
   d.onclick = async e => { const b = e.target.closest("button"); if (!b) { if (e.target === d) d.remove(); return; } if (b.dataset.pv) { showPicture(text, b.dataset.pv); return; }
@@ -2063,7 +2064,7 @@ async function clickH(ev) {
   if (b.dataset.sh) { if (sheetDirty && !confirm("This sheet has changes that are not saved. Leave without saving?")) return; sheetDirty = false; sheetSel = b.dataset.sh; if (sheetSel !== "month") { date = sheetSel; if (tab === "now") dashDay = sheetSel === today() ? "" : sheetSel; } render(); document.querySelector(".xltabs")?.scrollIntoView({ block: "start" }); return; }
   if (b.dataset.wbm) { if (sheetDirty && !confirm("This sheet has changes that are not saved. Leave without saving?")) return; sheetDirty = false; const m = shiftMonth((sheetSel === "month" ? date : sheetSel).slice(0, 7), +b.dataset.wbm), last = monthEnd(m) < today() ? monthEnd(m) : today(); date = last; sheetSel = sheetSel === "month" ? "month" : last; render(); return; }
   if (b.dataset.mgr) { showMessage(shiftMessage($("fDay").dataset.date, b.dataset.mgr, true)); return; }
-  if (b.dataset.msg) { picDay = $("fDay")?.dataset.date || ""; await showPicture(shiftMessage($("fDay").dataset.date, b.dataset.msg)); return; }
+  if (b.dataset.msg) { picDay = $("fDay")?.dataset.date || ""; picSh = b.dataset.msg === "Night" ? "Night" : b.dataset.msg === "Day" ? "Day" : ""; await showPicture(shiftMessage($("fDay").dataset.date, b.dataset.msg)); return; }
   if (b.dataset.saveonly) { b.disabled = true; try { await saveShift(b.dataset.saveonly, false); } catch (x) { console.warn(x); toast("It didn't save. Try again."); } finally { b.disabled = false; } return; }
   if (b.dataset.saveshift) { b.disabled = true; b.textContent = "Saving…"; try { await saveShift(b.dataset.saveshift); } catch (x) { console.warn(x); toast("It didn't save. Try again."); } finally { b.disabled = false; } return; }
   if (b.dataset.mach !== undefined) { const m = b.dataset.mach, open = statusNow(m); openEv(evForm({}, m), open ? `${m} · ${TYPES[open.type]}` : `${m} · log what happened`); return; }
