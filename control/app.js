@@ -1017,13 +1017,14 @@ async function night05() { if (recs.some(r => r.id === N05.key)) return; if (!R(
     lines.push(`${mc} ${X.o}–${X.c}`); }
   await put({ id: N05.key, kind: "seed", ym: "setup", at: Date.now(), date: today() }, `05/12 night shift filled in by Admin from the openings and closings, breakdown messages and job cards: ${lines.join(", ")}`, AD);
   undo = keep; await metaSet("undo", undo).catch(() => {}); bump(); render(); }
-/* 05/12/2026 night shift, buses, lowbed and water bowser, from the TKR Support Fleet bus updates of 05/12 */
-const B05 = { key: "seed_night_support_2026-12-05", d: "2026-12-05", A: "2026-12-05T18:00", B: "2026-12-06T06:00", m: {
+/* 05/12/2026 night shift, buses, lowbed and water bowser, from the TKR Support Fleet chat: bus update 05/12 06:48, TKR06 down 08:37, TKR027 aircon 11:45–14:41 */
+const B05 = { key: "seed_night_support_2026-12-05_v2", d: "2026-12-05", A: "2026-12-05T18:00", B: "2026-12-06T06:00", m: {
   TKR025: ["OP", "", "Operational"], TKR026: ["OP", "", "Operational"], TKR09: ["OP", "", "Operational"],
   TKR06: ["BD", "Brake system warning light on", "Down since 08:37 on 05/12: brake system warning light on"],
   TKR020: ["BD", "Wheel drum worn out", "Breakdown: wheel drum worn out"],
   TKR021: ["BD", "Aircon not working – going to Bosch on Monday for an aircon rebuild", "Breakdown: aircon not working, going to Bosch on Monday for an aircon rebuild"],
   TKR023: ["BD", "Engine overhaul", "Breakdown: engine overhaul"],
+  TKR024: ["BD", "Drag link needs to be repaired; batteries", "Breakdown: drag link needs to be repaired, batteries (bus update 04/12; not in the 05/12 update)"],
   TKR027: ["BD", "Aircon not working – smoke from the aircon box; Isuzu to repair it under warranty on Monday", "Down since 11:45 on 05/12: aircon not working, smoke from the aircon box at the back. Isuzu checked it, back on Monday (under warranty)"] } };
 async function supportNight05() { if (recs.some(r => r.id === B05.key)) return; if (!R("hr").some(r => r.date >= "2026-12-04")) return;
   const keep = undo.slice(), AD = "Admin", A = toMs(B05.A), B = toMs(B05.B), d = B05.d, lines = [];
