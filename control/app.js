@@ -162,17 +162,17 @@ function sheetSince(m, t) { const c = curShift(), [d, sh] = c.key.split("|"), C 
 /* why a machine is not working now: the reason on its breakdown or maintenance, or the shift comment in the sheet */
 function reasonNow(m) { const s = statusNow(m); if (s?.reason) return s.reason.trim();
   const c = curShift(), [d, sh] = c.key.split("|"), [a] = shiftWin(d, sh), now = Date.now();
-  const e = evs().filter(e => e.machine === m && toMs(e.start) <= now && evEnd(e) > a && e.reason).sort((x, y) => toMs(y.start) - toMs(x.start))[0];
-  if (e) return e.reason.trim(); return (recs.find(r => r.id === `hr_${d}_${m}`)?.notes?.[sh] || "").trim(); }
+  const e = evsOf(m).filter(e => toMs(e.start) <= now && evEnd(e) > a && e.reason).sort((x, y) => toMs(y.start) - toMs(x.start))[0];
+  if (e) return e.reason.trim(); return (byId(`hr_${d}_${m}`)?.notes?.[sh] || "").trim(); }
 const stateNow = m => { const v = stateNow0(m); return v === "SB" ? "OP" : v; };   // refuelling / standby is available: shown as operating (26/11)
 function stateNow0(m) { if (offNow(m)) return "OFF"; const s = statusNow(m), c = curShift(), [d, sh] = c.key.split("|"), C = cellsOf(d, m), now = Date.now();
   const h = HRS(sh).filter(x => hStart(d, x) <= now && C[x] && C[x] !== "-").at(-1);   // a blank (cleared) box says nothing: the last box filled in counts
   if (s && (h == null || toMs(s.start) >= hStart(d, h))) return s.type;     // the newest of the logged time and the sheet wins
   if (h != null) {
-    if (C[h] === "BD" || C[h] === "PM") { const x0 = hStart(d, h), ex = evs().filter(e => e.machine === m && !e.grid && toMs(e.start) < x0 + 36e5 && evEnd(e) > x0);   // exact times typed for that hour: back up when the last one ended
+    if (C[h] === "BD" || C[h] === "PM") { const x0 = hStart(d, h), ex = evsOf(m).filter(e => !e.grid && toMs(e.start) < x0 + 36e5 && evEnd(e) > x0);   // exact times typed for that hour: back up when the last one ended
       const realUp = e => e.end && toMs(e.end) <= now && Math.abs(toMs(e.end) - (x0 + 36e5)) > 3e4;   // a time that only ends with the box (end of the hour) is not "back up"
       if (ex.length && ex.every(realUp)) return "OP";
-      const lastUp = evs().filter(e => e.machine === m && !e.grid && realUp(e) && toMs(e.end) > x0).map(e => toMs(e.end)).sort((p2, q2) => q2 - p2)[0];   // logged back up after that box
+      const lastUp = evsOf(m).filter(e => !e.grid && realUp(e) && toMs(e.end) > x0).map(e => toMs(e.end)).sort((p2, q2) => q2 - p2)[0];   // logged back up after that box
       if (lastUp && !statusNow(m)) return "OP"; }
     return C[h]; } if (s) return s.type;
   return lastKnown(m) || "?"; }
@@ -180,7 +180,7 @@ function stateNow0(m) { if (offNow(m)) return "OFF"; const s = statusNow(m), c =
 function lastKnown(m, from = Date.now()) {
   const key = m + "|" + Math.floor(from / 6e4); if (lkMemo.has(key)) return lkMemo.get(key); const v = lastKnown0(m, from); lkMemo.set(key, v); return v; }
 function lastKnown0(m, from) {
-  const E = evs().filter(e => e.machine === m && ["BD", "PM", "SB", "NU"].includes(e.type));
+  const E = evsOf(m).filter(e => ["BD", "PM", "SB", "NU"].includes(e.type));
   for (let t = from - 36e5, i = 0; i < 24 * 14; i++, t -= 36e5) { const dt = new Date(t), hh = dt.getHours(), d0 = ymd(dt), d = hh < 6 ? addDays(d0, -1) : d0, h = hh < 6 ? hh + 24 : hh;
     const v = cellsOf(d, m)[h]; if (v && v !== "-") return v === "SB" ? "" : v;   // refuelling (old standby boxes too) does not carry into a later shift: it was available
     const e = E.filter(e => toMs(e.start) < t + 36e5 && evEnd(e) > t).sort((x, y) => toMs(y.start) - toMs(x.start))[0]; if (e) return e.type === "SB" ? "" : e.type; }   // up to 14 days back
@@ -198,7 +198,7 @@ function downSince(m, t0 = stateNow(m)) { const now = Date.now(), e = statusNow(
       const at = E.length ? Math.max(hs, Math.min(...E.map(q => toMs(q.start)))) : hs;   // the typed time inside the hour (PM 06:45), not the top of the hour
       since = since == null ? at : Math.min(since, at); if (at > hs) break; } else if (v && v !== "-") break; }
   return knownSince(m, since); }
-function statusNow(m) { const t = Date.now(); return evs().filter(e => e.machine === m && toMs(e.start) <= t && (!e.end || toMs(e.end) > t)).sort((a, b) => toMs(b.start) - toMs(a.start))[0] || null; }
+function statusNow(m) { const t = Date.now(); return evsOf(m).filter(e => toMs(e.start) <= t && (!e.end || toMs(e.end) > t)).sort((a, b) => toMs(b.start) - toMs(a.start))[0] || null; }
 
 /* ---------- controllers on this device ---------- */
 async function pinHash(name, pin) {
@@ -263,7 +263,7 @@ let lastHtml = "";
 /* the yellow sideways scroll bar also sits on top of each day-sheet table (day and night shift), moving together with the one at the bottom */
 function topBars(root) { for (const w of root.querySelectorAll(".xlwrap")) { if (w.previousElementSibling?.classList.contains("xltop")) continue;
     const t = document.createElement("div"); t.className = "xltop"; t.innerHTML = "<div></div>"; w.before(t);
-    const size = () => { t.firstChild.style.width = w.scrollWidth + "px"; t.hidden = w.scrollWidth <= w.clientWidth + 2; }; size(); new ResizeObserver(size).observe(w);
+    let q = 0; const size = () => { if (q) return; q = requestAnimationFrame(() => { q = 0; t.firstChild.style.width = w.scrollWidth + "px"; t.hidden = w.scrollWidth <= w.clientWidth + 2; }); }; new ResizeObserver(size).observe(w);
     t.addEventListener("scroll", () => { if (Math.abs(w.scrollLeft - t.scrollLeft) > 1) w.scrollLeft = t.scrollLeft; }, { passive: true });
     w.addEventListener("scroll", () => { if (Math.abs(w.scrollLeft - t.scrollLeft) > 1) t.scrollLeft = w.scrollLeft; }, { passive: true }); } }
 function render() {
@@ -320,7 +320,7 @@ function fleetSum(L, fn) { return L.reduce((a, m) => { const x = fn(m); if (x) f
 function shiftEvents() {
   const { d, sh, win: [a, b] } = shiftNow(), now = Date.now(), out = evs().filter(e => toMs(e.start) < Math.min(b, now) && evEnd(e) > a).sort((x, y) => toMs(y.start) - toMs(x.start)).map(e => ({ e }));
   for (const m of fleet().flatMap(([, L]) => L)) { const C = cellsOf(d, m);
-    for (const t of ["BD", "PM"]) { const hrs = HRS(sh).filter(h => C[h] === t && hStart(d, h) <= now && !evs().some(e => e.machine === m && e.type === t && toMs(e.start) < hStart(d, h) + 36e5 && evEnd(e) > hStart(d, h)));
+    for (const t of ["BD", "PM"]) { const hrs = HRS(sh).filter(h => C[h] === t && hStart(d, h) <= now && !evsOf(m).some(e => e.type === t && toMs(e.start) < hStart(d, h) + 36e5 && evEnd(e) > hStart(d, h)));
       if (hrs.length) out.push({ sheet: { machine: m, type: t, hrs } }); } }
   return out;
 }
@@ -394,7 +394,7 @@ function hourBoard(d0, sh0) {
       else if (dn > 0) { stops.push(`${dc} 0% ${Math.min(pct, up)}%`); pos = Math.min(pct, up); }
       const backUp = SG.length && SG.at(-1).b < Date.now() - 1e3;   // the breakdown has ended: the rest of the hour is working (green)
       if (backUp) { if (pos < 100) stops.push(`${base} ${pos}% 100%`); } else { if (pos < up) stops.push(`${base} ${pos}% ${up}%`); if (up < 100) stops.push(`#202220 ${up}% 100%`); } }
-    const spl = false && (t === "OP" || t === "SB") && !SG.length ? recs.find(r => r.id === `hr_${d}_${mc}` && !r.deleted)?.sp?.[h] : null;   // OP / RF changed inside the hour: old colour up to that minute
+    const spl = false && (t === "OP" || t === "SB") && !SG.length ? byId(`hr_${d}_${mc}`)?.sp?.[h] : null;   // OP / RF changed inside the hour: old colour up to that minute
     if (spl) { const k1 = Math.round((spl.at - x0) / 36e3), pc = spl.v === "SB" ? "#4d4116" : "#1f4d33"; stops.length = 0; stops.push(`${pc} 0% ${k1}%`, `${base} ${k1}% ${cur ? up : 100}%`); if (cur && up < 100) stops.push(`#202220 ${up}% 100%`); }
     const lbl2 = spl ? `${t === "SB" ? "RF" : "OP"} ${tOf(spl.at)}` : lbl;
     const bg = stops.length ? `style="background:linear-gradient(to right,${stops.join(",")})"` : "";
@@ -430,10 +430,10 @@ function evLine(e, ro) {
   return `<div class="evrow"><span class="tag ${e.type}">${e.type}</span><div><b>${esc(e.machine)}</b> · ${TYPES[e.type]}<br><span class="t">${fmt(e.start.slice(0, 10)).slice(0, 5)} ${hhmm(e.start)} → ${e.end ? `${e.end.slice(0, 10) !== e.start.slice(0, 10) ? fmt(e.end.slice(0, 10)).slice(0, 5) + " " : ""}${hhmm(e.end)}` : "still going"} · ${hm(dur)} h</span>${e.action || e.owner || e.eta ? `<br><small class="t">${[e.action && "Action: " + esc(e.action), e.owner && "Who: " + esc(e.owner), e.eta && "ETA " + fmt(e.eta)].filter(Boolean).join(" · ")}</small>` : e.end ? "" : `<br><small class="t" style="color:var(--gold)">No action or ETA logged – tap Change to add</small>`}${e.reason ? `<br><small class="muted">${esc(e.reason)}</small>` : ""}<br><small class="muted">by ${esc(e.by)}${e.endBy && e.endBy !== e.by ? `, closed by ${esc(e.endBy)}` : ""}</small></div>
     ${ro ? "" : `<div class="row" style="flex-direction:column;gap:6px">${e.end ? "" : `<button class="sm primary" data-up="${e.id}">Back up now</button>`}<button class="sm" data-edit="${e.id}">Change</button><button class="sm ghost" data-mail="${e.id}">Email</button></div>`}</div>`;
 }
-const chkKey = (d, item) => `chk_${d}_${item.replace(/\W+/g, "")}`;
+const ckMemo = new Map(), chkKey = (d, item) => { let k = ckMemo.get(item); if (k === undefined) { k = item.replace(/\W+/g, ""); ckMemo.set(item, k); } return `chk_${d}_${k}`; };
 const chkDone = d => R("chk").filter(c => c.date === d).reduce((n, c) => n + COLS.filter(k => c[k] === "✓").length, 0);
 function checklist(d) {
-  const get = item => recs.find(r => r.id === chkKey(d, item)) || {};
+  const get = item => byId(chkKey(d, item)) || {};
   return `<p class="muted" style="margin-top:0">Tap a box: empty → ✓ received → ✗ not received → empty. The time and your name are saved with it.</p><div class="tbl card" style="padding:0"><table class="chk"><thead><tr><th>Section</th><th>Item</th>${COLS.map(c => `<th>${c}</th>`).join("")}<th>Updated</th><th>Comment</th></tr></thead><tbody>
     ${CHECK.flatMap(([sec, items]) => items.map((it, i) => { const c = get(it); return `<tr><td>${i ? "" : `<b>${esc(sec)}</b>`}</td><td>${esc(it)}</td>${COLS.map(k => `<td><button class="tick ${c[k] === "✓" ? "y" : c[k] === "✗" ? "n" : ""}${lockedV(c, k) ? ` lk" data-lockf="${esc(c.id)}|${k}` : `" data-chk="${esc(d)}|${esc(it)}|${k}`}">${c[k] || " "}</button></td>`).join("")}
       <td class="muted" style="white-space:nowrap">${c.editedAt ? `${new Date(c.editedAt).toTimeString().slice(0, 5)} ${esc(c.by)}` : ""}</td><td>${lockedV(c, "comment") ? `<input class="lk" readonly data-lockf="${esc(c.id)}|comment" value="${esc(c.comment)}" style="min-width:160px">` : `<input data-chkc="${esc(d)}|${esc(it)}" value="${esc(c.comment || "")}" placeholder="…" style="min-width:160px">`}</td></tr>`; })).join("")}</tbody></table></div>`;
@@ -461,7 +461,7 @@ function causeOf(e) { const t = String(e.reason || "").toLowerCase().trim(); if 
 const rigKey = r => String(r || "").replace(/\s+/g, "").toUpperCase();
 /* targets set by the admin over a period of months: drilling metres for the period, and machine hours per machine for the period.
    What was achieved each month is kept in the targets record, so months older than the ones on this PC still count. */
-const tgtRec = () => recs.find(r => r.id === "targets" && !r.deleted) || null;
+const tgtRec = () => byId("targets") || null;
 const monthsIn = (a, b) => { const L = []; for (let m = a; m <= b; m = shiftMonth(m, 1)) L.push(m); return L; };
 function metresIn(ym) { let t = 0, any = false; for (const r of R("mtr").filter(r => r.ym === ym)) { let L = []; try { L = JSON.parse(r.data || "[]"); } catch {} for (const x of L) { const v = +x.metres; if (v) { t += v; any = true; } else if (x.metres !== undefined && x.metres !== "") any = true; } } return any ? t : null; }
 function machHrsIn(ym, mc) { let t = 0, any = false; const end = ym === today().slice(0, 7) ? today() : monthEnd(ym);   // hour meter movement (shiftMachHrs), otherwise the OP boxes
@@ -499,7 +499,7 @@ function dsData0(from, to) {
   const a = toMs(from + "T06:00"), b = Math.min(toMs(addDays(to, 1) + "T06:00"), Date.now()), ALL = fleet(from).flatMap(([, L]) => L);
   const days = []; for (let x = from; x <= to && x <= today(); x = addDays(x, 1)) days.push(x);
   const per = ALL.map(mc => { const t = days.reduce((o, x) => { const z = daySum(mc, x); if (z) for (const k of ["avail", "BD", "PM", "down"]) o[k] += z[k]; return o; }, { avail: 0, BD: 0, PM: 0, down: 0 });
-    const E = evs().filter(e => e.machine === mc && (e.type === "BD" || e.type === "PM") && toMs(e.start) < b && evEnd(e) > a);
+    const E = evsOf(mc).filter(e => (e.type === "BD" || e.type === "PM") && toMs(e.start) < b && evEnd(e) > a);
     return { mc, g: groupOf(mc), ...t, nBD: E.filter(e => e.type === "BD").length, nPM: E.filter(e => e.type === "PM").length }; });
   const lines = evs().filter(e => (e.type === "BD" || e.type === "PM") && toMs(e.start) < b && evEnd(e) > a).map(e => ({ e, h: (Math.min(evEnd(e), b) - Math.max(toMs(e.start), a)) / 36e5, cause: causeOf(e) }))
     .sort((x, y) => toMs(x.e.start) - toMs(y.e.start));
@@ -558,7 +558,7 @@ const invKey = (m, svc, doc) => `inv_${m}_${(svc + "_" + doc).replace(/\W+/g, ""
 const addKey = (m, item) => `add_${m}_${item.replace(/\W+/g, "")}`;
 function invView() {
   const m = month, mb = `<div class="mbar"><button data-mnav="-1">‹</button><b>${monthName(m)}</b><button data-mnav="1" ${m >= today().slice(0, 7) ? "disabled" : ""}>›</button></div>`;
-  const rec = id => recs.find(r => r.id === id) || {};
+  const rec = id => byId(id) || {};
   const sup = SUPPORT.map(([svc, docs, person]) => { const D = docs.map(dc => ({ dc, r: rec(invKey(m, svc, dc)) })), ready = D.every(x => x.r.done === "✓");
     return `<tr class="${ready ? "" : ""}"><td><b>${esc(svc)}</b><br><small class="muted">${esc(rec(invKey(m, svc, "_person")).person || person)}</small></td><td>${D.map(x => `<div class="row" style="gap:8px;margin:3px 0"><button class="tick ${x.r.done === "✓" ? "y" : x.r.done === "✗" ? "n" : ""}${lockedV(x.r, "done") ? ` lk" data-lockf="${esc(x.r.id)}|done` : `" data-inv="${esc(svc)}|${esc(x.dc)}`}">${x.r.done || " "}</button>${esc(x.dc)}</div>`).join("")}</td><td>${ready ? '<span class="tag OP">READY</span>' : ""}</td></tr>`; }).join("");
   const add = ADDITIONAL.map(([it, person, note]) => { const r = rec(addKey(m, it));
@@ -1176,7 +1176,7 @@ function shiftTable(d, sh) {
   const tot = () => ({ avail: 0, BD: 0, PM: 0, down: 0 }), shT = tot(); let body = "";
   const opt = v => ["", "OP", "BD", "PM"].map(o => `<option value="${o}" ${o === v ? "selected" : ""}>${o === "SB" ? "RF" : o}</option>`).join("");
   for (const [g, L0] of fleet(d)) { const L = L0.filter(mc => d >= firstDay(mc)); if (!L.length) continue; const gt = tot(), opCount = H.map(() => 0);   // a machine shows from the first day anything was captured for it, so empty rows don't look like missing days
-    L.forEach((mc, i) => { const hr = recs.find(r => r.id === `hr_${d}_${mc}` && !r.deleted), C = cellsOf(d, mc), E = downEvs(mc).filter(e => toMs(e.start) < b && evEnd(e) > a).sort((x, y) => toMs(x.start) - toMs(y.start)), s = shiftSum(mc, d, sh);
+    L.forEach((mc, i) => { const hr = byId(`hr_${d}_${mc}`), C = cellsOf(d, mc), E = downEvs(mc).filter(e => toMs(e.start) < b && evEnd(e) > a).sort((x, y) => toMs(x.start) - toMs(y.start)), s = shiftSum(mc, d, sh);
       const reason = [...new Set([...E.map(e => e.reason), hr?.notes?.[sh]].filter(Boolean))].join("; ");
       const cells = H.map((h, k) => { const v = cellVal(d, mc, h, C); if (v === "OP") opCount[k]++;
         if (C[h] && lockedV(hr, "h" + h)) return `<td class="hc lk" data-lockcell="${esc(mc)}|${h}" title="Filled on an earlier shift (${esc(hr.by)}). Tap to ask the admin to change it."><span class="lkv ${v}">${v || "–"} <small>🔒</small></span></td>`;
@@ -1279,13 +1279,13 @@ async function setReason(mc, d, sh, reason) {
     if ((rec.notes?.[sh] || "") !== reason) await put({ ...rec, deleted: false, notes: { ...(rec.notes || {}), [sh]: reason } }, `${mc} ${sh.toLowerCase()} shift comment: ${reason || "cleared"}`); }
 }
 function shiftMessage(d, sh, short = false) {   // simple: every machine, its status, available or not
-  const [a, b] = shiftWin(d, sh), day = recs.find(r => r.id === "day_" + d) || {}, ctl = (sh === "Day" ? day.dayCtl : day.nightCtl) || me?.name || "", now = Date.now();
+  const [a, b] = shiftWin(d, sh), day = byId("day_" + d) || {}, ctl = (sh === "Day" ? day.dayCtl : day.nightCtl) || me?.name || "", now = Date.now();
   const cur = now >= a && now < b, T = cur ? now : Math.min(b, now) - 1, hr = HRS(sh).filter(h => hStart(d, h) <= T).at(-1);
   const stateAt = mc => cur ? stateNow(mc) : offAt(mc, T) ? "OFF" : (hr != null && cellVal(d, mc, hr)) || lastKnown(mc, T + 1) || "?";
-  const why = mc => { const n = (recs.find(r => r.id === `hr_${d}_${mc}` && !r.deleted)?.notes?.[sh] || "").trim();   // the comment typed for this shift, else the reason on its latest breakdown
-    const e = evs().filter(e => e.machine === mc && e.reason && toMs(e.start) <= T && (evEnd(e) > a || !e.end)).sort((x, y) => toMs(y.start) - toMs(x.start))[0];
+  const why = mc => { const n = (byId(`hr_${d}_${mc}`)?.notes?.[sh] || "").trim();   // the comment typed for this shift, else the reason on its latest breakdown
+    const e = evsOf(mc).filter(e => e.reason && toMs(e.start) <= T && (evEnd(e) > a || !e.end)).sort((x, y) => toMs(y.start) - toMs(x.start))[0];
     if (n || e?.reason) return n || e.reason.trim();
-    let [d2, s2] = [d, sh]; for (let i = 0; i < 4; i++) { [d2, s2] = prevShift(d2, s2); const [x2, y2] = shiftWin(d2, s2), c = (recs.find(r => r.id === `hr_${d2}_${mc}` && !r.deleted)?.notes?.[s2] || "").trim() || (evs().filter(e => e.machine === mc && e.reason && toMs(e.start) < y2 && evEnd(e) > x2).sort((p, q) => toMs(q.start) - toMs(p.start))[0]?.reason || "").trim(); if (c) return c; }   // nothing yet this shift: the last comment
+    let [d2, s2] = [d, sh]; for (let i = 0; i < 4; i++) { [d2, s2] = prevShift(d2, s2); const [x2, y2] = shiftWin(d2, s2), c = (byId(`hr_${d2}_${mc}`)?.notes?.[s2] || "").trim() || (evsOf(mc).filter(e => e.reason && toMs(e.start) < y2 && evEnd(e) > x2).sort((p, q) => toMs(q.start) - toMs(p.start))[0]?.reason || "").trim(); if (c) return c; }   // nothing yet this shift: the last comment
     return ""; };
   let avail = 0, total = 0; const body = [];
   for (const [g, M] of fleet()) { body.push(`*${g}*`);
@@ -1363,7 +1363,7 @@ async function statusPicture(view = "one") {
   const W = one ? 1200 : 1500, P = 28, NW = 132, SW = 330, HX = P + NW + SW, HRL = SL, HG = 3, HW = (W - P - HX - HG * (HRL.length - 1)) / HRL.length, RH = 40;
   const sumOf = m => one ? shiftSum(m, pick, one) : daySum(m, pick), dayT = pick ? fleetSum(ALL, sumOf) : null;
   const whyOf = m => { const r0 = reasonNow(m); if (r0) return r0; let [d2, s2] = [sd, ssh]; for (let i = 0; i < 28; i++) { const n = (byId(`hr_${d2}_${m}`)?.notes?.[s2] || "").trim(); if (n) return n; [d2, s2] = prevShift(d2, s2); }   // the comment typed for it, up to 14 days back
-    const e = evs().filter(q => q.machine === m && q.reason && toMs(q.start) <= now && toMs(q.start) > now - 14 * 864e5).sort((p2, q2) => toMs(q2.start) - toMs(p2.start))[0]; return e ? e.reason.trim() : ""; };
+    const e = evsOf(m).filter(q => q.reason && toMs(q.start) <= now && toMs(q.start) > now - 14 * 864e5).sort((p2, q2) => toMs(q2.start) - toMs(p2.start))[0]; return e ? e.reason.trim() : ""; };
   const sinceOf = (m, t0) => downSince(m, t0);
   const groups = F.filter(([, L]) => L.length).map(([g, L]) => ({ g, L, T: fleetSum(L.filter(m => !offNow(m)), m => shiftSum(m, sd, ssh)) }));
   const downL = ALL.filter(m => ["BD", "PM"].includes(st(m))).map(m => { const e = statusNow(m); return { m, t: st(m), e, why: whyOf(m), since: sinceOf(m, st(m)) }; }).sort((a, b) => (a.since ?? now) - (b.since ?? now));
@@ -1460,8 +1460,8 @@ function showMessage(text) {
   document.body.appendChild(d);
 }
 function daySheet(d) {
-  const day = recs.find(r => r.id === "day_" + d && !r.deleted) || {}, logs = R("log").filter(l => l.date === d).sort((x, y) => x.at - y.at), last = logs[logs.length - 1];
-  const get = item => recs.find(r => r.id === chkKey(d, item)) || {}, opt = v => ["", "✓", "✗"].map(o => `<option ${o === (v || "") ? "selected" : ""}>${o}</option>`).join("");
+  const day = byId("day_" + d) || {}, logs = R("log").filter(l => l.date === d).sort((x, y) => x.at - y.at), last = logs[logs.length - 1];
+  const get = item => byId(chkKey(d, item)) || {}, opt = v => ["", "✓", "✗"].map(o => `<option ${o === (v || "") ? "selected" : ""}>${o}</option>`).join("");
   const hours = []; for (let h = 6; h < 30; h++) hours.push(h % 24);
   const hourLog = hours.map(h => { const st = toMs((h < 6 ? addDays(d, 1) : d) + `T${pad(h)}:00`), L = logs.filter(l => l.at >= st && l.at < st + 36e5); return [h, L]; });
   return `<form id="fDay" data-date="${d}" autocomplete="off"><div class="xlhead"><b>Control Room Capture – ${parse(d).getDate()} ${MONTHS[+d.slice(5, 7) - 1]} ${d.slice(0, 4)}</b><span>TKR OPERATIONS · THARISA MINE</span><small>Day shift 06:00 to 18:00 · Night shift 18:00 to 06:00</small></div>
@@ -1542,7 +1542,7 @@ let admApp = null;
    another controller can only take over after 2 hours with nothing done, or 15 minutes after that PC went off. Admins sign in any time and never take the duty. */
 
 let devId = ""; try { devId = localStorage.getItem("tkr-ctl-dev") || ""; if (!devId) { devId = "d_" + uid(); localStorage.setItem("tkr-ctl-dev", devId); } } catch { devId = "d_" + uid(); }
-const dutyRec = () => recs.find(r => r.id === "duty" && !r.deleted);
+const dutyRec = () => byId("duty");
 const dutyLive = () => { const x = dutyRec(); return x && x.sid && !x.admin && Date.now() - (x.at || 0) < 15 * 6e4 ? x : null; };   // an admin never holds the duty: controllers can always sign in
 let lastAct = Date.now(); for (const t of ["pointerdown", "keydown"]) addEventListener(t, () => { lastAct = Date.now(); }, { passive: true, capture: true });
 const idleOf = x => Date.now() - Math.max(x.act || x.since || 0, x.since || 0);   // how long the controller on duty has done nothing
@@ -2470,7 +2470,7 @@ async function joinRuns() {
 async function cof22() {
   const KEY = "seed_tkrh022_cof_2026-11-21"; if (recs.some(r => r.id === KEY)) return; const mc = "TKRH022";
   if (!fleet().some(([, L]) => L.includes(mc))) return;
-  const keep = undo.slice(); if (!evs().some(e => e.machine === mc && !e.end && ["BD", "PM", "NU"].includes(e.type)))
+  const keep = undo.slice(); if (!evsOf(mc).some(e => !e.end && ["BD", "PM", "NU"].includes(e.type)))
     await put({ id: "ev_" + uid(), kind: "ev", ym: "2026-11", machine: mc, group: groupOf(mc), type: "NU", start: "2026-11-21T06:00", end: "", reason: "COF" });
   await put({ id: KEY, kind: "seed", ym: "setup", at: Date.now() }, "TKRH022 not in use: COF");
   undo = keep; await metaSet("undo", undo).catch(() => {}); bump(); }
@@ -2607,7 +2607,7 @@ async function exportBdReport(from, to) {
   for (const { mc } of M) per[mc] = { avail: 0, BD: 0, PM: 0, down: 0 };
   for (const d of days) for (const sh of ["Day", "Night"]) { const [a0, b0] = shiftWin(d, sh); if (a0 > now) continue;
     for (const { g, mc } of M) { if (offShift(mc, d, sh)) continue; const s = shiftSum(mc, d, sh); const P = per[mc]; P.avail += s.avail; P.BD += s.BD; P.PM += s.PM; P.down += s.down; if (s.down <= 0) continue;
-      const E = downEvs(mc).filter(e => toMs(e.start) < b0 && evEnd(e) > a0), note = (recs.find(r => r.id === `hr_${d}_${mc}` && !r.deleted)?.notes?.[sh] || "").trim();
+      const E = downEvs(mc).filter(e => toMs(e.start) < b0 && evEnd(e) > a0), note = (byId(`hr_${d}_${mc}`)?.notes?.[sh] || "").trim();
       const why = [...new Set([...E.map(e => (e.reason || "").trim()), note].filter(Boolean))].join("; ") || "No reason written";
       const when = downTimes(mc, d, sh).map(q => `${tOf(q.a)}–${q.b >= Math.min(b0, now) - 6e4 && b0 > now ? "now" : tOf(q.b)}`).join(", ");   // the same hours the totals count
       const e0 = E.find(e => e.action || e.owner || e.eta) || {};
