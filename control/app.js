@@ -1088,7 +1088,7 @@ async function fillEmpty05() { const KEY = "seed_fill_empty_2026-12-05"; if (rec
   undo = keep; await metaSet("undo", undo).catch(() => {}); bump(); render(); }
 /* a shift filled from the evidence (openings and closings, breakdown reports, job cards): the rockbreakers get the hours, stops and notes the reports give;
    breakdowns already going at the start carry on. Machines not in the reports keep what is there, and only their empty boxes get the status they were on */
-async function seedShiftFrom(S) { if (recs.some(r => r.id === S.key)) return; if (!recs.some(r => r.id === B05.key)) return;   // 05/12 is in on this PC, so the days after it can be filled in (an empty day has no rows to wait for)
+async function seedShiftFrom(S) { if (recs.some(r => r.id === S.key)) return; if (!sync.fullAt) return;   // only once this PC has read everything from the TKR app (an empty day has no rows to wait for)
   const keep = undo.slice(), AD = "Admin", d = S.d, sh = S.sh, [A, B] = shiftWin(d, sh), lines = [];
   for (const [mc, X] of Object.entries(S.m)) { const carry = X.st.some(q => q[1] === ""); let keepEv = null;
     for (const e of downEvs(mc).filter(e => toMs(e.start) < B && evEnd(e) > A)) { const s0 = toMs(e.start), e0 = e.end ? toMs(e.end) : null;
