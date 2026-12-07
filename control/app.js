@@ -1086,6 +1086,55 @@ async function fillEmpty05() { const KEY = "seed_fill_empty_2026-12-05"; if (rec
     if (n) { await put({ ...rec, deleted: false, cells }, null, AD); done.push(`${mc} ${n}`); } }
   await put({ id: KEY, kind: "seed", ym: "setup", at: Date.now(), date: today() }, `05/12 by Admin: empty hour boxes filled with the status each machine was on (${done.join(", ") || "none"})`, AD);
   undo = keep; await metaSet("undo", undo).catch(() => {}); bump(); render(); }
+/* a shift filled from the evidence (openings and closings, breakdown reports, job cards): the rockbreakers get the hours, stops and notes the reports give;
+   breakdowns already going at the start carry on. Machines not in the reports keep what is there, and only their empty boxes get the status they were on */
+async function seedShiftFrom(S) { if (recs.some(r => r.id === S.key)) return; if (!R("hr").some(r => r.date >= S.d)) return;
+  const keep = undo.slice(), AD = "Admin", d = S.d, sh = S.sh, [A, B] = shiftWin(d, sh), lines = [];
+  for (const [mc, X] of Object.entries(S.m)) { const carry = X.st.some(q => q[1] === ""); let keepEv = null;
+    for (const e of downEvs(mc).filter(e => toMs(e.start) < B && evEnd(e) > A)) { const s0 = toMs(e.start), e0 = e.end ? toMs(e.end) : null;
+      if (carry && !keepEv && e.type === "BD" && s0 <= A + 6e4) { keepEv = e; continue; }
+      if (s0 < A) await put({ ...e, end: isoOf(A), endBy: AD }, null, AD); else if (e0 && e0 > B) await put({ ...e, start: isoOf(B) }, null, AD); else await put({ ...e, deleted: true }, null, AD); }
+    for (const [t, st, en, why] of X.st) {
+      if (st === "") { const ev = keepEv ? { ...keepEv } : { id: "ev_" + uid(), kind: "ev", ym: d.slice(0, 7), machine: mc, group: groupOf(mc), type: t, start: isoOf(A) };
+        await put({ ...ev, end: en, endBy: en ? AD : "", reason: why }, null, AD); continue; }
+      await put({ id: "ev_" + uid(), kind: "ev", ym: d.slice(0, 7), machine: mc, group: groupOf(mc), type: t, start: st, end: en, endBy: AD, reason: why }, null, AD); }
+    const id = `hr_${d}_${mc}`, rec = recs.find(r => r.id === id) || { id, kind: "hr", ym: d.slice(0, 7), date: d, machine: mc, cells: {} }, cells = { ...(rec.cells || {}) }, sp = { ...(rec.sp || {}) };
+    for (const h of HRS(sh)) { const a = hStart(d, h), b = a + 36e5; let v = "OP";
+      for (const [t, st, en] of X.st) { const s1 = st ? toMs(st) : A, e1 = en ? toMs(en) : B; if (Math.min(b, e1) - Math.max(a, s1) >= 30 * 6e4) v = t; }
+      cells[h] = v; delete sp[h]; }
+    const mt = X.o === undefined ? (rec.meter || {}) : { ...(rec.meter || {}), [sh]: { ...(rec.meter?.[sh] || {}), open: X.o, close: X.c } };
+    await put({ ...rec, deleted: false, cells, sp, meter: mt, notes: { ...(rec.notes || {}), [sh]: X.note } }, null, AD); lines.push(`${mc}${X.o !== undefined ? " " + X.o + "–" + X.c : ""}`); }
+  for (const mc of fleet(d).flatMap(([, L]) => L).filter(m => !S.m[m])) { const id = `hr_${d}_${mc}`, rec = recs.find(r => r.id === id) || { id, kind: "hr", ym: d.slice(0, 7), date: d, machine: mc, cells: {} }, cells = { ...(rec.cells || {}) }; let n = 0;
+    for (const h of HRS(sh)) { const v = cells[h]; if (v && v !== "-") continue; const a = hStart(d, h), b = a + 36e5; if (a > Date.now()) continue; let t = "OP";
+      for (const e of downEvs(mc)) if (Math.min(b, evEnd(e)) - Math.max(a, toMs(e.start)) >= 30 * 6e4) { t = e.type; break; }
+      cells[h] = t; n++; }
+    if (n) await put({ ...rec, deleted: false, cells }, null, AD); }
+  await put({ id: S.key, kind: "seed", ym: "setup", at: Date.now(), date: today() }, `${fmt(d)} ${sh.toLowerCase()} shift filled in by Admin from the openings and closings, breakdown reports and job cards: ${lines.join(", ")}`, AD);
+  undo = keep; await metaSet("undo", undo).catch(() => {}); bump(); render(); }
+const RB_BD17 = "Leaking hydraulic oil inside the joystick/controller – O-ring to be replaced, ERT upon new O-ring arrival", RB_BD19 = "Leaking hydraulic oil inside the hammer – hammer to be stripped for internal inspection, ERT to be confirmed";
+const SH_06D = { key: "seed_day_2026-12-06", d: "2026-12-06", sh: "Day", m: {
+  TKRH011: { o: 8407, c: 8415, st: [["PM", "2026-12-06T10:00", "2026-12-06T10:25", "Daily maintenance and pre-checks – greased machine, checked leaks and bolts"]], note: "Booked for daily maintenance at 07:57. Daily service 10:00–10:25 (job card)" },
+  TKRH021: { o: 1268, c: 1277, st: [["PM", "2026-12-06T08:30", "2026-12-06T09:15", "Daily machine checklist and maintenance – greased machine, checked all bolts"]], note: "Daily service 08:30–09:15 (job card)" },
+  TKRH015: { o: 83, c: 91, st: [["PM", "2026-12-06T11:13", "2026-12-06T11:34", "Daily service"]], note: "UG1 stockpile at Genesis. Daily service 11:13–11:34 (job card)" },
+  TKRH020: { o: 11051, c: 11056, st: [], note: "Working in the Pit" },
+  TKRH017: { o: 13372, c: 13372, st: [["BD", "", "", RB_BD17]], note: "Hydraulic oil leaking inside the joystick/controller, O-ring to be replaced" },
+  TKRH019: { o: 4576, c: 4576, st: [["BD", "", "", RB_BD19]], note: "Hydraulic oil leaking inside the hammer, hammer to be stripped for internal inspection" } } };
+const SH_06N = { key: "seed_night_2026-12-06", d: "2026-12-06", sh: "Night", m: {
+  TKRH011: { o: 8416, c: 8426, st: [["BD", "2026-12-07T02:05", "2026-12-07T02:11", "M16 bolt and nut dislodged causing the hammer pin to detach – pin repositioned, 1x M16 bolt and nut used"]], note: "02:05 M16 bolt and nut dislodged, hammer pin detached – pin repositioned, booked back 02:11 (1x M16 bolt and nut from stores)" },
+  TKRH021: { o: 1278, c: 1288, st: [], note: "Operational" },
+  TKRH015: { st: [["PM", "2026-12-06T22:00", "2026-12-06T23:00", "Daily service – one boom light not working, arm rest broken"]], note: "Daily service 22:00–23:00 (job card): one boom light not working, arm rest broken. Operator on fatigue at 03:00. Hour meter given as 0009–0010, 10 hrs" },
+  TKRH020: { o: 11055, c: 11062, st: [], note: "Pit. 19:28 waiting for the safety declaration from the pit foreman" },
+  TKRH017: { o: 13372, c: 13372, st: [["BD", "", "", RB_BD17]], note: "Hydraulic oil leaking inside the joystick/controller, O-ring to be replaced" },
+  TKRH019: { o: 4576, c: 4576, st: [["BD", "", "", RB_BD19]], note: "Hydraulic oil leaking inside the hammer, hammer to be stripped for internal inspection" } } };
+const PACK_06DEC = { pages: 16, key: "import_pack_2026-12-05_06", dir: "pack06", label: "job cards 05/12 day, 06/12 day and night", list: [
+  [[1, 2], "TKRH020", "2026-12-05", "Day", "Job card", "07:24", "07:48", "Daily service – greased machine and hammer, checked bolts, engine oil, hydraulic oil and coolant", "PM", "", "match"],
+  [[3, 4], "TKRH011", "2026-12-05", "Day", "Job card", "08:10", "08:34", "Daily service – greased machine, tightened loose bolts, loose cylinder pin fixed", "PM", "", "match"],
+  [[5, 6], "TKRH021", "2026-12-05", "Day", "Job card", "09:14", "09:28", "Daily service – PM pre-checks, machine greased and ready to work", "PM", "", "match"],
+  [[7, 8], "TKRH015", "2026-12-05", "Day", "Job card", "12:00", "12:18", "Daily service – greased machine and hammer, levels in good condition", "PM", "", "match"],
+  [[9, 10], "TKRH021", "2026-12-06", "Day", "Job card", "08:30", "09:15", "Daily machine checklist and maintenance – greased machine, checked all bolts", "PM"],
+  [[11, 12], "TKRH011", "2026-12-06", "Day", "Job card", "10:00", "10:25", "Daily maintenance and pre-checks – greased machine, checked leaks and bolts", "PM"],
+  [[13, 14], "TKRH015", "2026-12-06", "Day", "Job card", "11:13", "11:34", "Daily service", "PM"],
+  [[15, 16], "TKRH015", "2026-12-06", "Night", "Job card", "22:00", "23:00", "Daily service – one boom light not working, arm rest broken", "PM"]] };
 const PACK_05DEC_N = { pages: 11, key: "import_pack_2026-12-05_night", dir: "pack05n", label: "job cards 05/12 night shift", list: [
   [[1], "TKRH020", "2026-12-05", "Night", "Job card", "19:22", "20:00", "Burst hydraulic hose on the hammer – D16 hose replaced (job card 21532)", "BD"],
   [[2, 3], "TKRH020", "2026-12-05", "Night", "Job card", "19:00", "20:00", "Daily service", "PM"],
@@ -1094,11 +1143,11 @@ const PACK_05DEC_N = { pages: 11, key: "import_pack_2026-12-05_night", dir: "pac
   [[7, 8], "TKRH011", "2026-12-05", "Night", "Job card", "21:00", "22:00", "Daily service", "PM"],
   [[9, 10], "TKRH021", "2026-12-05", "Night", "Job card", "22:00", "23:00", "Daily service", "PM"],
   [[11], "TKRH011", "2026-12-06", "Night", "Job card", "03:20", "04:12", "Broken dipper to linkage pin locking bolt – M22x150 bolt and nut replaced (job card 21536)", "BD", "2026-12-05"]] };
-async function autoPack30() { await autoPack(PACK_30NOV, "pack30"); await autoPack(PACK_30NOV_B, "pack30b"); await autoPack(PACK_30NOV_C, "pack30c"); if (recs.some(r => r.id === N05.key)) await autoPack(PACK_05DEC_N, "pack05n"); }
+async function autoPack30() { await autoPack(PACK_30NOV, "pack30"); await autoPack(PACK_30NOV_B, "pack30b"); await autoPack(PACK_30NOV_C, "pack30c"); if (recs.some(r => r.id === N05.key)) await autoPack(PACK_05DEC_N, "pack05n"); if (recs.some(r => r.id === SH_06N.key)) await autoPack(PACK_06DEC, "pack06"); }
 async function autoPack(P, dir) { if (packBusy || recs.some(r => r.id === P.key) || !navigator.onLine) return; packBusy = true;
   try { const files = []; for (let i = 0; i < P.list.length; i++) { const r = await fetch(new URL(`../control/${dir}/${String(i + 1).padStart(2, "0")}.pdf`, location.href), { cache: "no-store" }); if (!r.ok) return; files.push(await r.blob()); }
     const keep = undo.slice(), AD = "Admin", before = R("ev").length; let n = 0;
-    for (let i = 0; i < P.list.length; i++) { const [, m, d0, sh0, t, s, e, note, ty, dd] = P.list[i], d = dd || d0, sh = sh0 || shOf(toMs(`${d0}T${s || "12:00"}`)), ev = t === "Job card" ? await jcLink(m, d0, s, e, ty || "PM", note, AD) : "";
+    for (let i = 0; i < P.list.length; i++) { const [, m, d0, sh0, t, s, e, note, ty, dd, how] = P.list[i], d = dd || d0, sh = sh0 || shOf(toMs(`${d0}T${s || "12:00"}`)), ev = t !== "Job card" ? "" : how === "match" ? (() => { const a0 = toMs(`${d0}T${s}`), b0 = toMs(`${d0}T${e}`); return jcMatch(m, a0, b0)?.id || ""; })() : await jcLink(m, d0, s, e, ty || "PM", note, AD);
       if (R("doc").some(x => x.pack === P.key && x.packNo === i + 1)) continue;
       const name = `${m} ${t.toLowerCase()} ${fmt(d).slice(0, 5).replace("/", "-")}${s ? " " + s.replace(":", "h") : " " + sh.toLowerCase()}.pdf`;
       n += await storeDocs([new File([files[i]], name, { type: "application/pdf" })], { m, t, d, sh, ev, by: AD });
@@ -2239,7 +2288,7 @@ async function syncNow(manual) {
     const snap = full ? await getDocs(query(collection(db, "ctrl"), where("ym", "in", yms))) : { docs: [] }; if (full) sync.fullAt = Date.now();
     let n = 0; for (const d of snap.docs) { const r = d.data(), have = recs.find(x => x.id === r.id);
       if (!have || (r.editedAt || 0) > (have.editedAt || 0)) { const nr = { ...r, synced: r.editedAt }; await tx("readwrite", t => t.objectStore("rec").put(nr)); n++; } }
-    const changed = n || sentN || manual; if (changed) { recs = await all(); bump(); } sync.changed = changed; dutyCheck(); await approvePhumi().catch(() => {}); if (me) { const W = e => console.warn(e); await backfillRigs().catch(W); await busUpdate().catch(W); await seedFleetReports().catch(W); await clearAhead().catch(W); await purgeFuture().catch(W); await undoDay21().catch(W); await restoreDay21().catch(W); await busesDown21().catch(W); await joinRuns().catch(W); await cof22().catch(W); await seedChats2().catch(e => console.warn(e)); await fixDown26().catch(e => console.warn(e)); await drillsZero().catch(e => console.warn(e)); await seedReports3().catch(e => console.warn(e)); await seedAreas().catch(e => console.warn(e)); await meterFix26().catch(e => console.warn(e)); await meterFix10n().catch(e => console.warn(e)); await night05().catch(e => console.warn(e)); await supportNight05().catch(e => console.warn(e)); await fixStarts05().catch(e => console.warn(e)); await fillEmpty05().catch(e => console.warn(e)); await fixNight27().catch(e => console.warn(e)); await jcStops30().catch(e => console.warn(e)); await retire30().catch(e => console.warn(e)); await retire14().catch(e => console.warn(e)); autoPack30().catch(e => console.warn(e)).then(() => fix21()).catch(e => console.warn(e)); await seedSvc().catch(e => console.warn(e)); await healCells(); await fixNames().catch(e => console.warn(e)); await keepAchieved(); } sync.bad = bad; if (!bad) { sync.last = Date.now(); await metaSet("syncLast", sync.last); } liveWatch(yms); sync.msg = `Sent and checked ${new Date(Date.now()).toTimeString().slice(0, 5)}${n ? ` · ${n} changes from other devices` : ""}.`;
+    const changed = n || sentN || manual; if (changed) { recs = await all(); bump(); } sync.changed = changed; dutyCheck(); await approvePhumi().catch(() => {}); if (me) { const W = e => console.warn(e); await backfillRigs().catch(W); await busUpdate().catch(W); await seedFleetReports().catch(W); await clearAhead().catch(W); await purgeFuture().catch(W); await undoDay21().catch(W); await restoreDay21().catch(W); await busesDown21().catch(W); await joinRuns().catch(W); await cof22().catch(W); await seedChats2().catch(e => console.warn(e)); await fixDown26().catch(e => console.warn(e)); await drillsZero().catch(e => console.warn(e)); await seedReports3().catch(e => console.warn(e)); await seedAreas().catch(e => console.warn(e)); await meterFix26().catch(e => console.warn(e)); await meterFix10n().catch(e => console.warn(e)); await night05().catch(e => console.warn(e)); await supportNight05().catch(e => console.warn(e)); await fixStarts05().catch(e => console.warn(e)); await fillEmpty05().catch(e => console.warn(e)); await seedShiftFrom(SH_06D).catch(e => console.warn(e)); await seedShiftFrom(SH_06N).catch(e => console.warn(e)); await fixNight27().catch(e => console.warn(e)); await jcStops30().catch(e => console.warn(e)); await retire30().catch(e => console.warn(e)); await retire14().catch(e => console.warn(e)); autoPack30().catch(e => console.warn(e)).then(() => fix21()).catch(e => console.warn(e)); await seedSvc().catch(e => console.warn(e)); await healCells(); await fixNames().catch(e => console.warn(e)); await keepAchieved(); } sync.bad = bad; if (!bad) { sync.last = Date.now(); await metaSet("syncLast", sync.last); } liveWatch(yms); sync.msg = `Sent and checked ${new Date(Date.now()).toTimeString().slice(0, 5)}${n ? ` · ${n} changes from other devices` : ""}.`;
     if (manual) toast("The TKR app is up to date.");
   } catch (e) { console.warn(e); sync.msg = e?.code === "permission-denied" ? "The TKR app's Firebase rules don't allow the Control Room yet (Muneer publishes them once)." : "Couldn't reach the TKR app. It tries again by itself."; if (manual) toast(sync.msg); }
   sync.busy = false; if (sync.changed === 0 || sync.changed === false) { sync.changed = null; return; } sync.changed = null; if (canRedraw()) render(); else { clearTimeout(liveT); liveT = setTimeout(function again() { if (canRedraw()) render(); else liveT = setTimeout(again, 3000); }, 3000); }
