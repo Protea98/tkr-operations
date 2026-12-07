@@ -838,27 +838,29 @@ async function chkDelete(keys) { let n = 0;
     await put({ ...r, deleted: true }, `Deleted empty checklist: ${r.machine || "no machine"} ${fmt(r.date).slice(0, 5)} ${r.shift || ""} (uploaded ${tAt(r.at || r.editedAt)} by ${r.by || "-"})`); n++;
     if (kind === "pre" && r.doc) { const d = recs.find(x => x.id === r.doc && !x.deleted); if (d) await put({ ...d, deleted: true }); } }
   syncSoon(); render(); toast(`${n} empty checklist${n === 1 ? "" : "s"} deleted.`); }
-function preView() { const { d: d0, sh: s0 } = shiftNow(); const d = preDay || d0, sh = preSh || s0, L = preOf(d, sh), due = preDue(d, sh), got = new Set(L.map(p => p.machine)), miss = due.filter(m => !got.has(m)), OP = preOpen(), now = Date.now();
+function preView(embed) { const { d: d0, sh: s0 } = shiftNow(); const d = preDay || d0, sh = preSh || s0, L = preOf(d, sh), due = preDue(d, sh), got = new Set(L.map(p => p.machine)), miss = due.filter(m => !got.has(m)), OP = preOpen(), now = Date.now();
   const wk = preStats(addDays(today(), -6), today()), mo = preStats(today().slice(0, 8) + "01", today()), tot = S => Object.values(S).reduce((a, x) => ({ due: a.due + x.due, got: a.got + x.got }), { due: 0, got: 0 });
   const rep = {}; for (const p of R("pre").filter(p => p.date >= addDays(today(), -6))) for (const f of preFinds(p)) { const k = p.machine + "|" + f.k; rep[k] = (rep[k] || 0) + 1; }
   const repL = Object.entries(rep).filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]);
   const top = {}; for (const p of R("pre").filter(p => p.ym === today().slice(0, 7))) for (const f of preFinds(p)) top[f.k] = (top[f.k] || 0) + 1;
   const ageTxt = f => { const t = preWhen(f.p), h = (now - t) / 36e5; if (f.it[2] === "B") { const left = 48 - h; return left >= 0 ? `due in ${hm(left)} h` : `<b style="color:#c0392b">overdue by ${hm(-left)} h</b>`; } return h >= 48 ? `open ${Math.floor(h / 24)} days` : `open ${hm(h)} h`; };
   const cls = f => f.it[2] === "A" && f.v === "NG" ? "bad" : f.it[2] === "A" ? "warn" : f.it[2] === "B" ? "warn" : "";
-  return pageHead("Maintenance", "Pre-use checklists", "Mobile rock breaker pre-use checklist: capture it from the photo, the app works out the findings", `<button class="primary" data-precap="">+ Capture checklist</button> <button data-prexl="">Download Excel</button> <button data-prewa="">Copy WhatsApp summary</button>`)
-    + `<div class="dnav"><button data-preday="-1" aria-label="Shift before">‹</button><b style="padding:0 10px">${fmt(d)} · ${sh} shift</b><button data-preday="1" aria-label="Next shift" ${d === d0 && sh === s0 ? "disabled" : ""}>›</button></div>`
+  const acts = `<button class="primary" data-precap="">+ Capture checklist</button> <button data-prexl="">Download Excel</button> <button data-prewa="">Copy WhatsApp summary</button>`;
+  return (embed ? `<div class="row" style="gap:8px;flex-wrap:wrap;margin:0 0 12px">${me ? acts.replace("+ Capture checklist", "+ Tick a checklist (GO / NO GO)") : ""}</div>` : pageHead("Maintenance", "Pre-use checklists", "Mobile rock breaker pre-use checklist: capture it from the photo, the app works out the findings", `<button class="primary" data-precap="">+ Capture checklist</button> <button data-prexl="">Download Excel</button> <button data-prewa="">Copy WhatsApp summary</button>`)
+    + `<div class="dnav"><button data-preday="-1" aria-label="Shift before">‹</button><b style="padding:0 10px">${fmt(d)} · ${sh} shift</b><button data-preday="1" aria-label="Next shift" ${d === d0 && sh === s0 ? "disabled" : ""}>›</button></div>`)
     + `<div class="tiles ctiles"><div class="tile ${miss.length ? "alert" : "good"}"><div class="l">Received this shift</div><div class="n">${due.filter(m => got.has(m)).length}<small>/${due.length}</small></div><div class="s">${miss.length ? "missing: " + miss.map(esc).join(", ") : "all in"}</div></div>
       <div class="tile ${OP.some(f => f.it[2] === "A" && f.v === "NG") ? "alert" : ""}"><div class="l">A-hazard NO GO open</div><div class="n">${OP.filter(f => f.it[2] === "A" && f.v === "NG").length}</div><div class="s">machine must not be used</div></div>
       <div class="tile"><div class="l">GO BUT / B open</div><div class="n">${OP.filter(f => !(f.it[2] === "A" && f.v === "NG")).length}</div><div class="s">${OP.filter(f => f.it[2] === "B" && (now - preWhen(f.p)) > 48 * 36e5).length} past 48 hours</div></div>
       <div class="tile good"><div class="l">Completion</div><div class="n">${pcTxt(tot(wk).got, tot(wk).due)}</div><div class="s">last 7 days · month ${pcTxt(tot(mo).got, tot(mo).due)}</div></div></div>`
-    + chkAudit() + pdfBar("", "Checklist")
+    + (embed ? "" : chkAudit() + pdfBar("", "Checklist"))
     + `<section class="card"><h3>${sh} shift ${fmt(d)}</h3><table class="mini"><thead><tr><th>Machine</th><th>Checklist</th><th>Operator</th><th>SMR</th><th>SMR vs opening hrs</th><th>Findings</th><th></th></tr></thead><tbody>${due.concat(L.map(p => p.machine).filter(m => !due.includes(m))).map(mc => { const p = L.find(x => x.machine === mc);
       if (!p) return `<tr><td>${esc(mc)}</td><td colspan="5" style="color:#c0392b"><b>Missing</b></td><td><button class="sm" data-precap="${esc(mc)}">Capture</button></td></tr>`;
       const F = preFinds(p), ck = preSmrCheck(p); return `<tr><td>${esc(mc)}</td><td>${esc(p.no || "-")}</td><td>${esc(p.operator || "-")}</td><td>${p.smr === "" || p.smr == null ? "-" : mtxt(p.smr)}</td><td${ck && ck !== "matches" ? ' style="color:#c0392b"' : ""}>${ck || "-"}</td><td>${F.length ? F.map(f => `<span class="pf ${f.v === "NG" && f.it[2] === "A" ? "bad" : "warn"}">${f.v === "NG" ? "NO GO" : "GO BUT"}: ${esc(f.it[1])}</span>`).join(" ") : "All GO"}${p.other ? `<br><small>Other: ${esc(p.other)}</small>` : ""}</td><td>${p.doc ? `<button class="sm ghost" data-dview="${esc(p.doc)}">Photo</button>` : ""} <button class="sm ghost" data-precap="${esc(mc)}" data-preid="${esc(p.id)}">Edit</button></td></tr>`; }).join("") || `<tr><td colspan="7">-</td></tr>`}</tbody></table></section>`
     + `<section class="card"><h3>Open defects</h3><table class="mini"><thead><tr><th>Machine</th><th>Item</th><th>Class</th><th>First / last seen</th><th>Status</th><th></th></tr></thead><tbody>${OP.map(f => `<tr class="${cls(f)}"><td>${esc(f.p.machine)}</td><td><b>${f.v === "NG" ? "NO GO" : "GO BUT"}</b> · ${esc(f.it[1])}${f.n > 1 ? ` <small>(${f.n} checklists)</small>` : ""}</td><td>${f.it[2] === "A" && f.v === "NG" ? "<b>A – must not be used</b>" : f.it[2] + "-hazard"}</td><td>${fmt(f.p.date).slice(0, 5)} ${f.p.shift}</td><td>${ageTxt(f)}</td><td><button class="sm" data-prefix="${esc(f.p.id)}|${f.k}">Fixed</button></td></tr>`).join("") || `<tr><td colspan="6">No open defects.</td></tr>`}</tbody></table></section>`
     + `<section class="card"><h3>Last 7 days</h3><table class="mini"><thead><tr><th>Machine</th><th>Checklists</th><th>Completion</th><th>Month</th></tr></thead><tbody>${preRB().map(mc => `<tr><td>${esc(mc)}</td><td>${wk[mc]?.got || 0} of ${wk[mc]?.due || 0}</td><td>${pcTxt(wk[mc]?.got || 0, wk[mc]?.due || 0)}</td><td>${pcTxt(mo[mc]?.got || 0, mo[mc]?.due || 0)}</td></tr>`).join("")}</tbody></table>
       <h3 style="margin-top:14px">Repeat defects (same item, same machine, 2 or more times in 7 days)</h3>${repL.length ? `<table class="mini"><tbody>${repL.map(([k, n]) => { const [mc, it] = k.split("|"); return `<tr><td>${esc(mc)}</td><td>${esc(PRE_BY[it]?.[1] || it)}</td><td>${n} times</td></tr>`; }).join("")}</tbody></table>` : '<p class="muted">-</p>'}
-      <h3 style="margin-top:14px">Most common defects · ${monthName(today().slice(0, 7))}</h3>${Object.keys(top).length ? `<table class="mini"><tbody>${Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, n]) => `<tr><td>${esc(PRE_BY[k]?.[1] || k)}</td><td>${PRE_BY[k]?.[2] || ""}-hazard</td><td>${n}</td></tr>`).join("")}</tbody></table>` : '<p class="muted">-</p>'}</section>`; }
+      <h3 style="margin-top:14px">Most common defects · ${monthName(today().slice(0, 7))}</h3>${Object.keys(top).length ? `<table class="mini"><tbody>${Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, n]) => `<tr><td>${esc(PRE_BY[k]?.[1] || k)}</td><td>${PRE_BY[k]?.[2] || ""}-hazard</td><td>${n}</td></tr>`).join("")}</tbody></table>` : '<p class="muted">-</p>'}</section>`
+    + (embed ? pdfBar("", "Checklist") + chkAudit() : ""); }
 function preForm(mc, id, d1, s1) { const { d: d0, sh: s0 } = shiftNow(), p = id ? R("pre").find(x => x.id === id) : null, d = p?.date || d1 || preDay || d0, sh = p?.shift || s1 || preSh || s0, I = p?.items || {};
   const row = ([k, l, c, yn]) => { const v = I[k] || "", nm = "i_" + k;
     const opts = yn ? [["", yn === "no" ? "No" : "Yes"], ["NG", yn === "no" ? "Yes" : "No"]] : [["", "GO"], ["NG", "NO GO"], ["GB", "GO BUT"]];
@@ -1882,7 +1884,7 @@ let fMach = "", fType = "", fFind = "", fDay = "";
 function fileList(noType) { const q = fFind.toLowerCase();
   return R("doc").filter(x => x.date?.startsWith(month) && (!fDay || x.date === fDay) && (noType || !fType || x.type === fType) && (!fMach || (fMach === "-" ? !x.machine : x.machine === fMach)) && (!q || `${x.name} ${x.machine} ${x.type} ${x.by}`.toLowerCase().includes(q)))
     .sort((a, b) => b.date.localeCompare(a.date) || (b.shift || "").localeCompare(a.shift || "") || (b.editedAt || 0) - (a.editedAt || 0)); }
-let fSub = "files", fPick = "";
+let fSub = "chk", fPick = "";
 const NEED_ALL = ["Checklist", "Job card", "Fleet report", "Tally sheet", "Trip summary"];
 const needList = () => { const r = R("dneed").sort((a, b) => b.editedAt - a.editedAt)[0]; return r?.list || ["Checklist", "Job card", "Fleet report"]; };
 const hasDoc = (L, t, m) => L.some(x => x.type === t || (t === "Fleet report" && /^TDR/.test(m) && x.type === "Tally sheet"));   // drill rigs: the tally sheet is the fleet report
@@ -1910,7 +1912,19 @@ function missingDocsView() {
     + `<div class="grid2c"><section class="card"><h2>Missing per machine</h2><div class="res">${[...byM].sort((a, b) => b[1] - a[1]).map(([m, n]) => `<div class="ri"><div class="rt"><b>${esc(m)}</b><small>${n} document${n === 1 ? "" : "s"} missing</small></div><button class="sm" data-fm="${esc(m)}">Show</button></div>`).join("") || '<p class="muted">Nothing missing this month.</p>'}</div></section>
       <section class="card"><details ${fMach ? "open" : ""}><summary style="cursor:pointer"><h2 style="display:inline">Every missing shift (${gaps.length})</h2> <span class="muted">tap to open</span></summary><div class="res miss-list" style="margin-top:10px">${gaps.slice().reverse().slice(0, 120).map(r => `<div class="ri"><div class="rt"><b>${dow(r.d)} ${fmt(r.d)} · ${r.sh} · ${esc(r.m)}</b><small>missing: ${r.miss.join(", ").toLowerCase()}</small></div>${me ? `<button class="sm" data-upload="${esc(r.m)}|${r.d}|${r.sh}|${r.miss[0]}">Upload</button>` : ""}</div>`).join("") || '<p class="muted">Every machine has its documents for every shift it worked.</p>'}${gaps.length > 120 ? `<p class="muted">Showing the latest 120. Pick a machine to see all of its gaps.</p>` : ""}</div></details></section></div>`;
 }
-function filesView() { return `<div class="openers">${sheet("checks", "Data and documents checklist", checklist(today()), { icon: icon("docs"), sub: `${chkDone(today())} of ${CHECK.flatMap(([, i]) => i).length * COLS.length} ticked today` })}</div>` + filesView0(); }
+let docDay = "";
+function filesView() { const D = docDay || today(), { d: d0, sh: s0 } = shiftNow(), sh = preSh || (D === d0 ? s0 : "Day"), sub = ["chk", "files", "miss"].includes(fSub) ? fSub : "chk";
+  const nPre = preOf(D, sh).length, nDue = preDue(D, sh).length, nDay = R("doc").filter(x => x.date === D).length;
+  const top = `<section class="card docstep"><div class="row" style="gap:12px;flex-wrap:wrap;align-items:end">
+      <label style="font-weight:700">1. Date <input type="date" id="docDate" value="${D}" max="${today()}" style="font-size:18px;padding:8px 10px;margin-left:6px"></label>
+      <span class="row" style="gap:6px"><b>Shift</b>${["Day", "Night"].map(x => `<button class="${x === sh ? "primary" : ""}" data-docsh="${x}">${x}</button>`).join("")}</span></div>
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:12px"><b style="align-self:center">2.</b>
+      <button class="${sub === "chk" ? "primary" : ""}" data-fsub="chk">Pre-use checklists · tick and deviations (${nPre}/${nDue})</button>
+      <button class="${sub === "files" ? "primary" : ""}" data-fsub="files">Uploaded files for ${fmt(D).slice(0, 5)} (${nDay})</button>
+      <button class="${sub === "miss" ? "primary" : ""}" data-fsub="miss">What's missing</button></div></section>`;
+  if (sub === "chk") return pageHead("Control room", "Documents", `${dow(D)} ${fmt(D)} · ${sh} shift`, "", "") + top + preView(true);
+  if (sub === "miss") return pageHead("Control room", "Documents", `${dow(D)} ${fmt(D)}`, "", "") + top + missingDocsView() + `<div class="openers" style="margin-top:12px">${sheet("checks", "Data and documents checklist", checklist(D), { icon: icon("docs"), sub: `${chkDone(D)} of ${CHECK.flatMap(([, i]) => i).length * COLS.length} ticked` })}</div>`;
+  return filesView0(top); }
 function dupBanner() { const G = dupGroups(); if (!G.length) return "";
   return `<section class="card" style="border:2px solid var(--bad)"><h2 style="margin:0 0 4px;color:var(--bad)">${G.length} identical file${G.length === 1 ? " was" : "s were"} uploaded more than once</h2><p class="muted" style="margin:0 0 10px">The same file is saved twice. Open them to check${me ? ", then delete the extra one" : ""}.</p>
     <div class="res">${G.map(A => A.map((x, i) => `<div class="ri"><div class="rt"><b>${esc(x.machine || "General")} · ${esc(x.type)}${i ? ' <span style="color:var(--bad)">· copy</span>' : ""}</b><small>${esc(x.name)} · ${dow(x.date)} ${fmt(x.date)} ${esc(x.shift || "")} shift</small><small>Uploaded ${tAt(x.at || x.editedAt)} by <b>${esc(x.by || "-")}</b></small></div>
@@ -1971,7 +1985,7 @@ const pdfBar = (mc = "", kind = "") => { const M = fleet().flatMap(([, L]) => L)
     <label>Document <select id="rpKind"><option value="">All documents</option>${LIB_T.map(t => `<option ${t === kind ? "selected" : ""}>${t}</option>`).join("")}</select></label>
     <label>Machine <select id="rpM"><option value="">All machines</option>${M.map(m => `<option ${m === mc ? "selected" : ""}>${esc(m)}</option>`).join("")}<option value="-">General</option></select></label>
     <button class="primary" data-rpdf="1">Download PDF</button></div></section>`; };
-function filesView0() {
+function filesView0(top = "") {
   /* a library: month → day folders → machine folders → the documents, grouped by kind */
   const mon = R("doc").filter(x => x.date?.startsWith(month)); if (fDay && !fDay.startsWith(month)) { fDay = ""; fMach = ""; } fType = "";
   const mb = `<div class="mbar"><button data-mnav="-1">‹</button><b>${monthName(month)}</b><button data-mnav="1" ${month >= today().slice(0, 7) ? "disabled" : ""}>›</button></div>`;
@@ -1998,11 +2012,10 @@ function filesView0() {
       return `<tr><td><b>${esc(pn)}</b></td><td>${libSum(A)}</td><td>${esc([...new Set(A.map(x => x.machine || "General"))].join(", "))}</td><td>${tAt(T[0])}</td><td>${tAt(T[T.length - 1])}</td></tr>`; }).join("")}</tbody></table></div></details>` : "";
   const head = `<div class="lib-head">${crumbs}<div class="lib-title"><h2>${title}</h2><span class="muted">${scope.length} file${scope.length === 1 ? "" : "s"}${scope.length ? " · " + libSum(scope) : ""}</span></div>
     <div class="lib-tools"><input id="fFind" type="search" value="${esc(fFind)}" placeholder="Search file name or who uploaded"><button data-fzip="1" ${scope.length ? "" : "disabled"}>Download ${fDay ? (fMach ? "this machine's files" : "this day") : "this month"} (${scope.length})</button></div></div>`;
-  return pageHead("Control room", "Documents", "Every file, kept by date and machine", me ? `<button class="primary" data-upload="${esc(fMach && fMach !== "-" ? fMach : "")}">+ Upload files</button>` : "",
-      "Open a day, then a machine, to see its checklists, fleet reports and job cards.")
-    + `<div class="mhead">${mb}</div>`
-    + `<div class="row" style="gap:6px;margin:0 0 12px"><button class="${fSub === "files" ? "primary" : ""}" data-fsub="files">Library</button><button class="${fSub === "miss" ? "primary" : ""}" data-fsub="miss">What's missing${(() => { const n = docGaps(month).flatMap(g => g.rows).filter(r => r.miss.length).length; return n ? ` (${n})` : ""; })()}</button></div>`
-    + (fSub === "miss" ? missingDocsView() : dupBanner() + head + body + who + pdfBar(fMach && fMach !== "-" ? fMach : ""));
+  return pageHead("Control room", "Documents", "Every file, kept by date and machine", me ? `<button class="primary" data-upload="${esc(fMach && fMach !== "-" ? fMach : "")}|${docDay}|${docDay ? preSh || "Day" : ""}">+ Upload files</button>` : "",
+      "Open a machine to see its checklists, fleet reports and job cards.")
+    + top + `<div class="mhead">${mb}</div>`
+    + dupBanner() + head + body + who + pdfBar(fMach && fMach !== "-" ? fMach : "");
 }
 async function downloadList(L, root) {
   if (L.length === 1) return downloadDoc(L[0].id);
@@ -2074,7 +2087,7 @@ async function clickH(ev) {
   const vb = ev.target.closest("[data-view],[data-unview]");
   if (ev.target.closest("[data-wbopen]")) { wbOpen = true; render(); return; }
   if (vb) { viewer = !!vb.dataset.view; if (!viewer) { pinFor = null; adminStep = ""; } render(); if (viewer) syncNow(false).then(() => { if (viewer && !me) render(); }); return; }
-  if (!me) { if (viewer) { if (sheetClick(ev, app)) return; const b = ev.target.closest("[data-sh],[data-wbm],[data-tab],[data-ddl],[data-dview],[data-dzip],[data-fzip],[data-mnav],[data-fsub],[data-fpick],[data-fm],[data-fday],[data-ft],[data-lib],[data-rpdf],[data-dd],[data-ddm],[data-picdd],[data-mntpdf],[data-dmerge]"); if (!b) return; } }   // viewing only: nothing can be changed
+  if (!me) { if (viewer) { if (sheetClick(ev, app)) return; const b = ev.target.closest("[data-sh],[data-wbm],[data-tab],[data-ddl],[data-dview],[data-dzip],[data-fzip],[data-mnav],[data-fsub],[data-docsh],[data-fpick],[data-fm],[data-fday],[data-ft],[data-lib],[data-rpdf],[data-dd],[data-ddm],[data-picdd],[data-mntpdf],[data-dmerge]"); if (!b) return; } }   // viewing only: nothing can be changed
   const hb = ev.target.closest("[data-hcell]"); if (hb) { if (!me) return; cellMenu(hb); return; }
   if (sheetClick(ev, app)) return;
   const ne = ev.target.closest("[data-newev]"); if (ne) { openEv(evForm({}, ne.dataset.newev), "Log breakdown"); return; }
@@ -2122,7 +2135,8 @@ async function clickH(ev) {
   if (b.dataset.ddl) { await downloadDoc(b.dataset.ddl); return; }
   if (b.dataset.docsave) { await downloadDoc(b.dataset.docsave); return; }
   if (b.dataset.dmerge) { b.disabled = true; toast("Making one PDF…"); try { await docsPdf(b.dataset.dmerge.split(","), b.dataset.dname || "TKR documents"); } catch (e) { console.warn(e); toast("The PDF couldn't be made."); } b.disabled = false; return; }
-  if (b.dataset.fsub) { fSub = b.dataset.fsub; fPick = ""; render(); return; }
+  if (b.dataset.fsub) { fSub = b.dataset.fsub; fPick = ""; if (fSub === "files") { const D = docDay || today(); month = D.slice(0, 7); fDay = D; fMach = ""; fFind = ""; } render(); return; }
+  if (b.dataset.docsh) { preSh = b.dataset.docsh; preDay = docDay || today(); render(); return; }
   if (b.dataset.fpick !== undefined) { fPick = fPick === b.dataset.fpick ? "" : b.dataset.fpick; render(); return; }
   if (b.dataset.need) { if (!me) return; const L = needList(), t = b.dataset.need, nx = L.includes(t) ? L.filter(x => x !== t) : [...L, t]; if (!nx.length) { toast("Keep at least one document."); return; }
     await put({ id: "dneed", kind: "dneed", ym: "setup", list: NEED_ALL.filter(x => nx.includes(x)) }, `Documents needed per shift: ${nx.join(", ")}`); render(); return; }
@@ -2275,6 +2289,7 @@ async function submitH(ev) {
 async function changeH(ev) {
   if (ev.target.dataset?.dddate) { const v = ev.target.value; if (!v || v > today()) return; if (sheetDirty && !confirm("This sheet has changes that are not saved. Leave without saving?")) return; sheetDirty = false; dashDay = v === today() ? "" : v; dashM = ""; sheetSel = date = v; render(); window.scrollTo(0, 0); return; }
   if (ev.target.closest?.("#fDoc") && ["t", "m"].includes(ev.target.name)) { const f = ev.target.form; if (f.elements.t.value === "Checklist" && isRB(f.elements.m.value)) { openEv(preForm(f.elements.m.value, null, f.elements.d.value, f.elements.sh.value), "Pre-use checklist"); return; } }
+  if (ev.target.id === "docDate") { const v = ev.target.value; if (!v || v > today()) return; docDay = v === today() ? "" : v; preDay = v; month = v.slice(0, 7); fDay = v; fMach = ""; fFind = ""; render(); return; }
   if (ev.target.id === "mntPick") { mntDay = ev.target.value || today(); mntFrom = mntTo = null; render(); return; }
   if (ev.target.id === "mntFrom" || ev.target.id === "mntTo") { mntFrom = $("mntFrom").value; mntTo = $("mntTo").value; return; }
   if (ev.target.id === "fMach") { fMach = ev.target.value; render(); return; }
