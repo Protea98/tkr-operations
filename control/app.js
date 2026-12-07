@@ -1913,6 +1913,10 @@ function missingDocsView() {
       <section class="card"><details ${fMach ? "open" : ""}><summary style="cursor:pointer"><h2 style="display:inline">Every missing shift (${gaps.length})</h2> <span class="muted">tap to open</span></summary><div class="res miss-list" style="margin-top:10px">${gaps.slice().reverse().slice(0, 120).map(r => `<div class="ri"><div class="rt"><b>${dow(r.d)} ${fmt(r.d)} · ${r.sh} · ${esc(r.m)}</b><small>missing: ${r.miss.join(", ").toLowerCase()}</small></div>${me ? `<button class="sm" data-upload="${esc(r.m)}|${r.d}|${r.sh}|${r.miss[0]}">Upload</button>` : ""}</div>`).join("") || '<p class="muted">Every machine has its documents for every shift it worked.</p>'}${gaps.length > 120 ? `<p class="muted">Showing the latest 120. Pick a machine to see all of its gaps.</p>` : ""}</div></details></section></div>`;
 }
 let docDay = "";
+/* how many of each document were received: the month, the day or the machine open */
+function docTiles(A, at) { const pre = at === null ? [] : R("pre").filter(p => !p.doc && p.date?.startsWith(month) && (!at[0] || p.date === at[0]) && (!at[1] || p.machine === at[1]));
+  const n = t => A.filter(x => libT(x) === t).length + (t === "Checklist" ? pre.length : 0), T = LIB_T.filter(t => n(t) || ["Checklist", "Fleet report", "Job card"].includes(t));
+  return `<div class="tiles ctiles" style="margin-bottom:12px"><div class="tile good"><div class="l">Received</div><div class="n">${A.length + pre.length}</div><div class="s">documents</div></div>${T.map(t => `<div class="tile"><div class="l">${t}s</div><div class="n">${n(t)}</div><div class="s">${t === "Checklist" ? "pre-use checklists" : "received"}</div></div>`).join("")}</div>`; }
 const docTabs = () => `<div class="row" style="gap:6px;margin:0 0 12px"><button class="${fSub !== "miss" ? "primary" : ""}" data-fsub="files">Days of the month</button><button class="${fSub === "miss" ? "primary" : ""}" data-fsub="miss">What's missing${(() => { const n = docGaps(month).flatMap(g => g.rows).filter(r => r.miss.length).length; return n ? ` (${n})` : ""; })()}</button></div>`;
 function filesView() { if (fSub !== "miss") return filesView0();
   return pageHead("Control room", "Documents", "What's missing", "", "") + `<div class="mhead"><div class="mbar"><button data-mnav="-1">‹</button><b>${monthName(month)}</b><button data-mnav="1" ${month >= today().slice(0, 7) ? "disabled" : ""}>›</button></div></div>` + docTabs() + missingDocsView()
@@ -2008,7 +2012,7 @@ function filesView0() {
   return pageHead("Control room", "Documents", "Every file, kept by date and machine", me ? `<button class="primary" data-precap="${esc(fMach && isRB(fMach) ? fMach : "")}">⬆ Upload a checklist (GO / NO GO ticks)</button> <button class="primary" data-upload="${esc(fMach && fMach !== "-" ? fMach : "")}|${fDay}|${fDay ? preSh || "Day" : ""}">⬆ Upload other documents</button>` : "",
       "Tap a day, then a machine. The day shows its pre-use checklists with the ticks and deviations.")
     + `<div class="mhead">${mb}</div>` + docTabs()
-    + dupBanner() + head + dayPre + body + who + pdfBar(fMach && fMach !== "-" ? fMach : "");
+    + dupBanner() + head + docTiles(scope, q ? null : fDay ? (fMach ? [fDay, fMach] : [fDay]) : []) + dayPre + body + who + pdfBar(fMach && fMach !== "-" ? fMach : "");
 }
 async function downloadList(L, root) {
   if (L.length === 1) return downloadDoc(L[0].id);
