@@ -846,7 +846,7 @@ function preView(embed) { const { d: d0, sh: s0 } = shiftNow(); const d = preDay
   const ageTxt = f => { const t = preWhen(f.p), h = (now - t) / 36e5; if (f.it[2] === "B") { const left = 48 - h; return left >= 0 ? `due in ${hm(left)} h` : `<b style="color:#c0392b">overdue by ${hm(-left)} h</b>`; } return h >= 48 ? `open ${Math.floor(h / 24)} days` : `open ${hm(h)} h`; };
   const cls = f => f.it[2] === "A" && f.v === "NG" ? "bad" : f.it[2] === "A" ? "warn" : f.it[2] === "B" ? "warn" : "";
   const acts = `<button class="primary" data-precap="">+ Capture checklist</button> <button data-prexl="">Download Excel</button> <button data-prewa="">Copy WhatsApp summary</button>`;
-  return (embed ? `<div class="row" style="gap:8px;flex-wrap:wrap;margin:0 0 12px">${acts.replace(`<button class="primary" data-precap="">+ Capture checklist</button> `, "")}</div>` : pageHead("Maintenance", "Pre-use checklists", "Mobile rock breaker pre-use checklist: capture it from the photo, the app works out the findings", `<button class="primary" data-precap="">+ Capture checklist</button> <button data-prexl="">Download Excel</button> <button data-prewa="">Copy WhatsApp summary</button>`)
+  return (embed ? `${lastPreBar()}<div class="row" style="gap:8px;flex-wrap:wrap;margin:0 0 12px">${acts.replace(`<button class="primary" data-precap="">+ Capture checklist</button> `, "")}</div>` : pageHead("Maintenance", "Pre-use checklists", "Mobile rock breaker pre-use checklist: capture it from the photo, the app works out the findings", `<button class="primary" data-precap="">+ Capture checklist</button> <button data-prexl="">Download Excel</button> <button data-prewa="">Copy WhatsApp summary</button>`)
     + `<div class="dnav"><button data-preday="-1" aria-label="Shift before">‹</button><b style="padding:0 10px">${fmt(d)} · ${sh} shift</b><button data-preday="1" aria-label="Next shift" ${d === d0 && sh === s0 ? "disabled" : ""}>›</button></div>`)
     + `<div class="tiles ctiles"><div class="tile ${miss.length ? "alert" : "good"}"><div class="l">Received this shift</div><div class="n">${due.filter(m => got.has(m)).length}<small>/${due.length}</small></div><div class="s">${miss.length ? "missing: " + miss.map(esc).join(", ") : "all in"}</div></div>
       <div class="tile ${OP.some(f => f.it[2] === "A" && f.v === "NG") ? "alert" : ""}"><div class="l">A-hazard NO GO open</div><div class="n">${OP.filter(f => f.it[2] === "A" && f.v === "NG").length}</div><div class="s">machine must not be used</div></div>
@@ -876,7 +876,17 @@ function preForm(mc, id, d1, s1) { const { d: d0, sh: s0 } = shiftNow(), p = id 
     ${["A", "B", "C"].map(c => `<h4 class="pcls c${c}">${PRE_CLS[c]}</h4>` + PRE_ITEMS.filter(x => x[2] === c).map(row).join("")).join("")}
     <label>Other defects or safety concerns <textarea name="other" rows="2">${esc(p?.other || "")}</textarea></label><label>Artisan comments <textarea name="art" rows="2">${esc(p?.artisan || "")}</textarea></label>
     <button class="primary" style="width:100%;min-height:52px;margin-top:12px">Save checklist</button></form>`; }
-async function savePre(f) { const E = f.elements, id = f.dataset.id || "pre_" + uid(), old = R("pre").find(x => x.id === id), d = E.d.value, sh = E.sh.value, mc = E.m.value;
+/* the last checklist saved on this PC: open it again to finish, or undo the save */
+let lastPre = null;
+function lastPreBar() { const L = lastPre, p = L && recs.find(x => x.id === L.id && !x.deleted); if (!me || !p || Date.now() - L.at > 12 * 36e5) return "";
+  return `<div class="card" style="border:2px solid var(--gold);display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><div style="flex:1;min-width:220px"><b>Last checklist saved:</b> ${esc(p.machine)} · ${p.shift} shift ${fmt(p.date).slice(0, 5)} · at ${new Date(L.at).toTimeString().slice(0, 5)}${L.prev ? " (changes to one saved before)" : ""}</div>
+    <button class="primary" data-preedit="${esc(p.id)}">Open it to finish</button><button class="danger" data-preundo="1">↶ Undo this save</button></div>`; }
+async function undoPre() { const L = lastPre; if (!L) return; const p = recs.find(x => x.id === L.id); if (!p) { lastPre = null; render(); return; }
+  if (L.prev) await put({ ...L.prev }, `Undid the last save of the ${p.machine} pre-use checklist ${fmt(p.date).slice(0, 5)} ${p.shift}`);
+  else await put({ ...p, deleted: true }, `Undid the ${p.machine} pre-use checklist ${fmt(p.date).slice(0, 5)} ${p.shift} (taken off)`);
+  if (L.doc) { const dd = recs.find(x => x.id === L.doc && !x.deleted); if (dd) await put({ ...dd, deleted: true }); }
+  lastPre = null; syncSoon(); render(); toast(L.prev ? "Undone: the checklist is back to how it was before." : "Undone: the checklist is taken off."); }
+async function savePre(f) { const E = f.elements, id = f.dataset.id || "pre_" + uid(), old = R("pre").find(x => x.id === id), d = E.d.value, sh = E.sh.value, mc = E.m.value, prev = old && !old.deleted ? JSON.parse(JSON.stringify(old)) : null;
   const items = {}; for (const [k] of PRE_ITEMS) { const v = f.querySelector(`input[name="i_${k}"]:checked`)?.value || ""; if (v) items[k] = v; }
   const smr = String(E.smr.value).trim().replace(/\s/g, "").replace(",", "."); if (smr && !/^\d+(\.\d+)?$/.test(smr)) { toast("Type the SMR reading as a number."); return; }
   const btn = f.querySelector("button.primary"); btn.disabled = true; btn.textContent = "Saving…"; let doc = old?.doc || "";
@@ -888,6 +898,7 @@ async function savePre(f) { const E = f.elements, id = f.dataset.id || "pre_" + 
   await put({ ...(old || {}), id, kind: "pre", at: old?.at || Date.now(), ym: d.slice(0, 7), date: d, shift: sh, machine: mc, no: E.no.value.trim(), smr: smr === "" ? "" : +smr, operator: E.op.value.trim(), coy: E.coy.value.trim(), prev4: E.prev4.value, items, other: E.other.value.trim(), artisan: E.art.value.trim(), doc, closed: old?.closed || {} },
     `Pre-use checklist ${mc} ${sh.toLowerCase()} shift ${fmt(d).slice(0, 5)}: ${F.length ? F.join(", ") : "all GO"}`);
   if (smr !== "") { const m0 = meterOf(d, mc, sh); if (m0.open === undefined || m0.open === "") await setMeter(mc, d, sh, "open", smr); }   // the SMR reading fills the opening hours when they are still empty
+  lastPre = { id, prev, doc: doc && doc !== (old?.doc || "") ? doc : "", at: Date.now() };
   closeEv(); preDay = d; preSh = sh; render(); toast(Object.entries(items).some(([k, v]) => v === "NG" && PRE_BY[k][2] === "A") ? `Saved. ${mc} has an A-hazard NO GO: it must not be used until fixed.` : "Checklist saved."); }
 async function preFixed(v) { const [id, k] = v.split("|"), p = R("pre").find(x => x.id === id); if (!p) return;
   await put({ ...p, closed: { ...(p.closed || {}), [k]: { at: Date.now(), by: me?.name || "" } } }, `${p.machine}: ${PRE_BY[k]?.[1] || k} fixed (pre-use checklist ${fmt(p.date).slice(0, 5)} ${p.shift})`);
@@ -1832,6 +1843,12 @@ const sameDoc = (fp, name, size) => R("doc").find(x => fp && x.fp === fp);
 /* only files uploaded with a fingerprint (from 04/12/2026) are compared, and two records pointing at the one stored file are not copies */
 function dupGroups() { const G = new Map(); for (const x of R("doc")) if (x.fp) G.set(x.fp, [...(G.get(x.fp) || []), x]);
   return [...G.values()].filter(A => new Set(A.map(x => x.fid)).size > 1).map(A => A.sort((a, b) => (a.editedAt || 0) - (b.editedAt || 0))); }
+function ask(title, text) {
+  return new Promise(res => { document.querySelector(".ccdone")?.remove(); const d = document.createElement("div"); d.className = "ccdone"; d.setAttribute("role", "alertdialog");
+    d.innerHTML = `<div style="max-width:460px;text-align:left"><div class="big" style="font-size:20px">${esc(title)}</div><p style="margin:6px 0 14px">${esc(text)}</p>
+      <div style="display:grid;gap:8px"><button class="primary" data-a="y">Yes, undo it</button><button class="ghost" data-a="n">No, keep it</button></div></div>`;
+    d.onclick = e => { const b = e.target.closest("button[data-a]"); if (!b) return; d.remove(); res(b.dataset.a === "y"); };
+    document.body.appendChild(d); d.querySelector("button")?.focus(); }); }
 function askSame(old, file) {
   return new Promise(res => { document.querySelector(".ccdone")?.remove(); const d = document.createElement("div"); d.className = "ccdone"; d.setAttribute("role", "alertdialog");
     d.innerHTML = `<div style="max-width:460px;text-align:left"><div class="big" style="font-size:20px;color:var(--bad)">This exact file is already uploaded</div>
@@ -2012,7 +2029,7 @@ function filesView0() {
   return pageHead("Control room", "Documents", "Every file, kept by date and machine", me ? `<button class="primary" data-precap="${esc(fMach && isRB(fMach) ? fMach : "")}">⬆ Upload a checklist (GO / NO GO ticks)</button> <button class="primary" data-upload="${esc(fMach && fMach !== "-" ? fMach : "")}|${fDay}|${fDay ? preSh || "Day" : ""}">⬆ Upload other documents</button>` : "",
       "Tap a day, then a machine. The day shows its pre-use checklists with the ticks and deviations.")
     + `<div class="mhead">${mb}</div>` + docTabs()
-    + dupBanner() + head + docTiles(scope, q ? null : fDay ? (fMach ? [fDay, fMach] : [fDay]) : []) + dayPre + body + who + pdfBar(fMach && fMach !== "-" ? fMach : "");
+    + lastPreBar() + dupBanner() + head + docTiles(scope, q ? null : fDay ? (fMach ? [fDay, fMach] : [fDay]) : []) + dayPre + body + who + pdfBar(fMach && fMach !== "-" ? fMach : "");
 }
 async function downloadList(L, root) {
   if (L.length === 1) return downloadDoc(L[0].id);
@@ -2138,6 +2155,8 @@ async function clickH(ev) {
   if (b.dataset.need) { if (!me) return; const L = needList(), t = b.dataset.need, nx = L.includes(t) ? L.filter(x => x !== t) : [...L, t]; if (!nx.length) { toast("Keep at least one document."); return; }
     await put({ id: "dneed", kind: "dneed", ym: "setup", list: NEED_ALL.filter(x => nx.includes(x)) }, `Documents needed per shift: ${nx.join(", ")}`); render(); return; }
   if (b.dataset.fm !== undefined) { fMach = b.dataset.fm; if (tab === "files" && fSub === "files") window.scrollTo(0, 0); render(); return; }
+  if (b.dataset.preundo) { if (!(await ask("Undo the last checklist save?", lastPre?.prev ? "The checklist goes back to how it was before you saved." : "The checklist you just saved is taken off. You can capture it again."))) return; await undoPre(); return; }
+  if (b.dataset.preedit) { const p = R("pre").find(x => x.id === b.dataset.preedit); if (p) openEv(preForm(p.machine, p.id, p.date, p.shift), "Pre-use checklist"); return; }
   if (b.dataset.picdd) { const [pd, ps] = b.dataset.picdd.split("|"); picDay = pd; picSh = ps; await showPicture(shiftMessage(pd, ps || "Day")); return; }
   if (b.dataset.dd) { if (sheetDirty && !confirm("This sheet has changes that are not saved. Leave without saving?")) return; sheetDirty = false; dashDay = b.dataset.dd === "live" ? "" : b.dataset.dd; dashM = ""; tab = "now"; sheetSel = date = dashDay || today(); render(); window.scrollTo(0, 0); return; }
   if (b.dataset.ddm) { const m = shiftMonth(dashM || (dashDay || today()).slice(0, 7), +b.dataset.ddm); if (m <= today().slice(0, 7)) { dashM = m; render(); } return; }
