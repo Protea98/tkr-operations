@@ -1088,7 +1088,7 @@ async function fillEmpty05() { const KEY = "seed_fill_empty_2026-12-05"; if (rec
   undo = keep; await metaSet("undo", undo).catch(() => {}); bump(); render(); }
 /* a shift filled from the evidence (openings and closings, breakdown reports, job cards): the rockbreakers get the hours, stops and notes the reports give;
    breakdowns already going at the start carry on. Machines not in the reports keep what is there, and only their empty boxes get the status they were on */
-async function seedShiftFrom(S) { if (recs.some(r => r.id === S.key)) return; if (!R("hr").some(r => r.date >= S.d)) return;
+async function seedShiftFrom(S) { if (recs.some(r => r.id === S.key)) return; if (!recs.some(r => r.id === B05.key)) return;   // 05/12 is in on this PC, so the days after it can be filled in (an empty day has no rows to wait for)
   const keep = undo.slice(), AD = "Admin", d = S.d, sh = S.sh, [A, B] = shiftWin(d, sh), lines = [];
   for (const [mc, X] of Object.entries(S.m)) { const carry = X.st.some(q => q[1] === ""); let keepEv = null;
     for (const e of downEvs(mc).filter(e => toMs(e.start) < B && evEnd(e) > A)) { const s0 = toMs(e.start), e0 = e.end ? toMs(e.end) : null;
@@ -1119,11 +1119,11 @@ const SH_06D = { key: "seed_day_2026-12-06", d: "2026-12-06", sh: "Day", m: {
   TKRH020: { o: 11051, c: 11056, st: [], note: "Working in the Pit" },
   TKRH017: { o: 13372, c: 13372, st: [["BD", "", "", RB_BD17]], note: "Hydraulic oil leaking inside the joystick/controller, O-ring to be replaced" },
   TKRH019: { o: 4576, c: 4576, st: [["BD", "", "", RB_BD19]], note: "Hydraulic oil leaking inside the hammer, hammer to be stripped for internal inspection" } } };
-const SH_06N = { key: "seed_night_2026-12-06", d: "2026-12-06", sh: "Night", m: {
-  TKRH011: { o: 8416, c: 8426, st: [["BD", "2026-12-07T02:05", "2026-12-07T02:11", "M16 bolt and nut dislodged causing the hammer pin to detach – pin repositioned, 1x M16 bolt and nut used"]], note: "02:05 M16 bolt and nut dislodged, hammer pin detached – pin repositioned, booked back 02:11 (1x M16 bolt and nut from stores)" },
-  TKRH021: { o: 1278, c: 1288, st: [], note: "Operational" },
+const SH_06N = { key: "seed_night_2026-12-06_v2", d: "2026-12-06", sh: "Night", m: {
+  TKRH011: { o: 8416, c: 8426, st: [["PM", "2026-12-06T20:00", "2026-12-06T21:00", "Daily service"], ["BD", "2026-12-07T02:05", "2026-12-07T02:11", "M16 bolt and nut dislodged causing the hammer pin to detach – pin repositioned, 1x M16 bolt and nut used"]], note: "Daily service 20:00–21:00 (job card). 02:05 M16 bolt and nut dislodged, hammer pin detached – pin repositioned, booked back 02:11 (1x M16 bolt and nut from stores)" },
+  TKRH021: { o: 1278, c: 1288, st: [], note: "Operational. Daily service done (job card, Kudzai Marto)" },
   TKRH015: { st: [["PM", "2026-12-06T22:00", "2026-12-06T23:00", "Daily service – one boom light not working, arm rest broken"]], note: "Daily service 22:00–23:00 (job card): one boom light not working, arm rest broken. Operator on fatigue at 03:00. Hour meter given as 0009–0010, 10 hrs" },
-  TKRH020: { o: 11055, c: 11062, st: [], note: "Pit. 19:28 waiting for the safety declaration from the pit foreman" },
+  TKRH020: { o: 11055, c: 11062, st: [["PM", "2026-12-06T19:00", "2026-12-06T20:00", "Daily service – right and top cab lights not lighting properly"]], note: "Pit. Daily service 19:00–20:00 (job card): right and top cab lights not lighting properly. 19:28 waiting for the safety declaration from the pit foreman" },
   TKRH017: { o: 13372, c: 13372, st: [["BD", "", "", RB_BD17]], note: "Hydraulic oil leaking inside the joystick/controller, O-ring to be replaced" },
   TKRH019: { o: 4576, c: 4576, st: [["BD", "", "", RB_BD19]], note: "Hydraulic oil leaking inside the hammer, hammer to be stripped for internal inspection" } } };
 const PACK_06DEC = { pages: 16, key: "import_pack_2026-12-05_06", dir: "pack06", label: "job cards 05/12 day, 06/12 day and night", list: [
@@ -1135,6 +1135,10 @@ const PACK_06DEC = { pages: 16, key: "import_pack_2026-12-05_06", dir: "pack06",
   [[11, 12], "TKRH011", "2026-12-06", "Day", "Job card", "10:00", "10:25", "Daily maintenance and pre-checks – greased machine, checked leaks and bolts", "PM"],
   [[13, 14], "TKRH015", "2026-12-06", "Day", "Job card", "11:13", "11:34", "Daily service", "PM"],
   [[15, 16], "TKRH015", "2026-12-06", "Night", "Job card", "22:00", "23:00", "Daily service – one boom light not working, arm rest broken", "PM"]] };
+const PACK_06N_B = { pages: 6, key: "import_pack_2026-12-06_night_b", dir: "pack06b", label: "job cards 06/12 night shift (TKRH020, TKRH011, TKRH021)", list: [
+  [[1, 2], "TKRH020", "2026-12-06", "Night", "Job card", "19:00", "20:00", "Daily service – right and top cab lights not lighting properly", "PM", "", "match"],
+  [[3, 4], "TKRH011", "2026-12-06", "Night", "Job card", "20:00", "21:00", "Daily service", "PM", "", "match"],
+  [[5, 6], "TKRH021", "2026-12-06", "Night", "Job card", "", "", "Daily service", "PM"]] };
 const PACK_05DEC_N = { pages: 11, key: "import_pack_2026-12-05_night", dir: "pack05n", label: "job cards 05/12 night shift", list: [
   [[1], "TKRH020", "2026-12-05", "Night", "Job card", "19:22", "20:00", "Burst hydraulic hose on the hammer – D16 hose replaced (job card 21532)", "BD"],
   [[2, 3], "TKRH020", "2026-12-05", "Night", "Job card", "19:00", "20:00", "Daily service", "PM"],
@@ -1143,7 +1147,7 @@ const PACK_05DEC_N = { pages: 11, key: "import_pack_2026-12-05_night", dir: "pac
   [[7, 8], "TKRH011", "2026-12-05", "Night", "Job card", "21:00", "22:00", "Daily service", "PM"],
   [[9, 10], "TKRH021", "2026-12-05", "Night", "Job card", "22:00", "23:00", "Daily service", "PM"],
   [[11], "TKRH011", "2026-12-06", "Night", "Job card", "03:20", "04:12", "Broken dipper to linkage pin locking bolt – M22x150 bolt and nut replaced (job card 21536)", "BD", "2026-12-05"]] };
-async function autoPack30() { await autoPack(PACK_30NOV, "pack30"); await autoPack(PACK_30NOV_B, "pack30b"); await autoPack(PACK_30NOV_C, "pack30c"); if (recs.some(r => r.id === N05.key)) await autoPack(PACK_05DEC_N, "pack05n"); if (recs.some(r => r.id === SH_06N.key)) await autoPack(PACK_06DEC, "pack06"); }
+async function autoPack30() { await autoPack(PACK_30NOV, "pack30"); await autoPack(PACK_30NOV_B, "pack30b"); await autoPack(PACK_30NOV_C, "pack30c"); if (recs.some(r => r.id === N05.key)) await autoPack(PACK_05DEC_N, "pack05n"); if (recs.some(r => r.id === SH_06N.key)) { await autoPack(PACK_06DEC, "pack06"); await autoPack(PACK_06N_B, "pack06b"); } }
 async function autoPack(P, dir) { if (packBusy || recs.some(r => r.id === P.key) || !navigator.onLine) return; packBusy = true;
   try { const files = []; for (let i = 0; i < P.list.length; i++) { const r = await fetch(new URL(`../control/${dir}/${String(i + 1).padStart(2, "0")}.pdf`, location.href), { cache: "no-store" }); if (!r.ok) return; files.push(await r.blob()); }
     const keep = undo.slice(), AD = "Admin", before = R("ev").length; let n = 0;
