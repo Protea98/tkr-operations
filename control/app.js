@@ -2052,10 +2052,13 @@ async function downloadAll(m) {
   toast(`${n} document${n === 1 ? "" : "s"} downloaded${skip ? ` · ${skip} not on this PC yet` : ""}.`); }
 async function viewDoc(id) {
   const r = recs.find(x => x.id === id); if (!r) return; dlLog(r, "Opened"); if (!canOpen(r)) return downloadDoc(id); let parts = [];
+  const ttl = esc(r.type || "Document") + " · " + esc(r.machine || ""), tok = Symbol(); viewDoc.tok = tok;
+  openEv(`<p class="muted" style="padding:20px 0">Opening ${esc(docName(r))}…</p>`, ttl); const panel = $("evPanel");
   for (let i = 0; i < (r.parts || 1); i++) { let p = await fileGet(`${r.fid}_${i}`);
-    if (!p) { if (!navigator.onLine) { toast("This document is on another PC. Open it when there is signal."); return; }
+    if (!p) { if (!navigator.onLine) { if (viewDoc.tok === tok) closeEv(); toast("This document is on another PC. Open it when there is signal."); return; }
       try { await fire(); const x = await fb.getDoc(fb.doc(fb.db, "ctrl", `file_${r.fid}_${i}`)); p = x.exists() ? x.data().data : ""; if (p) await fileSet(`${r.fid}_${i}`, p); } catch (e) { console.warn(e); } }
-    if (!p) { toast("This document hasn't reached the TKR app yet."); return; } parts.push(p); }
+    if (!p) { if (viewDoc.tok === tok) closeEv(); toast("This document hasn't reached the TKR app yet."); return; } parts.push(p); }
+  if (viewDoc.tok !== tok || !panel?.isConnected) return;   // Back was pressed while it was opening
   const blob = await (await fetch(parts.join(""))).blob(), url = URL.createObjectURL(blob), img = /^image\//.test(blob.type), name = docName(r);
   /* shown inside the app with one Download button that saves it under its own name (TKRH020_2026-11-26_Day_Job_card_….pdf) in Downloads.
      Before, it opened in a browser tab, where saving gave it a random name like 3f2a…pdf, so it couldn't be found */
@@ -2098,10 +2101,11 @@ document.addEventListener("click", async ev => {
   if (pop && !ev.target.closest("#hpop") && !ev.target.closest("[data-hcell]")) pop.remove();
 }, true);
 async function clickH(ev) {
+  if (ev.target.closest("[data-x]")) { closeEv(); return; }   // Back always closes, signed in or only viewing
   const vb = ev.target.closest("[data-view],[data-unview]");
   if (ev.target.closest("[data-wbopen]")) { wbOpen = true; render(); return; }
   if (vb) { viewer = !!vb.dataset.view; if (!viewer) { pinFor = null; adminStep = ""; } render(); if (viewer) syncNow(false).then(() => { if (viewer && !me) render(); }); return; }
-  if (!me) { if (viewer) { if (sheetClick(ev, app)) return; const b = ev.target.closest("[data-sh],[data-wbm],[data-tab],[data-ddl],[data-dview],[data-dzip],[data-fzip],[data-mnav],[data-fsub],[data-docsh],[data-fpick],[data-fm],[data-fday],[data-ft],[data-lib],[data-rpdf],[data-dd],[data-ddm],[data-picdd],[data-mntpdf],[data-dmerge]"); if (!b) return; } }   // viewing only: nothing can be changed
+  if (!me) { if (viewer) { if (sheetClick(ev, app)) return; const b = ev.target.closest("[data-sh],[data-wbm],[data-tab],[data-ddl],[data-dview],[data-dzip],[data-fzip],[data-mnav],[data-fsub],[data-docsh],[data-fpick],[data-fm],[data-fday],[data-ft],[data-lib],[data-rpdf],[data-dd],[data-ddm],[data-picdd],[data-mntpdf],[data-dmerge],[data-docsave]"); if (!b) return; } }   // viewing only: nothing can be changed
   const hb = ev.target.closest("[data-hcell]"); if (hb) { if (!me) return; cellMenu(hb); return; }
   if (sheetClick(ev, app)) return;
   const ne = ev.target.closest("[data-newev]"); if (ne) { openEv(evForm({}, ne.dataset.newev), "Log breakdown"); return; }
