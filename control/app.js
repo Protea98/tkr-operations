@@ -1305,7 +1305,7 @@ const PACK_05DEC_N = { pages: 11, key: "import_pack_2026-12-05_night", dir: "pac
   [[7, 8], "TKRH011", "2026-12-05", "Night", "Job card", "21:00", "22:00", "Daily service", "PM"],
   [[9, 10], "TKRH021", "2026-12-05", "Night", "Job card", "22:00", "23:00", "Daily service", "PM"],
   [[11], "TKRH011", "2026-12-06", "Night", "Job card", "03:20", "04:12", "Broken dipper to linkage pin locking bolt – M22x150 bolt and nut replaced (job card 21536)", "BD", "2026-12-05"]] };
-async function autoPack30() { await autoPack(PACK_30NOV, "pack30"); await autoPack(PACK_30NOV_B, "pack30b"); await autoPack(PACK_30NOV_C, "pack30c"); if (recs.some(r => r.id === N05.key)) await autoPack(PACK_05DEC_N, "pack05n"); if (recs.some(r => r.id === SH_06N.key)) { await autoPack(PACK_06DEC, "pack06"); await autoPack(PACK_06N_B, "pack06b"); } }
+async function autoPack30() { return; /* document packs archived 11/12/2026 (archive/control-room-uploads-2026-12-11.zip) */ await autoPack(PACK_30NOV, "pack30"); await autoPack(PACK_30NOV_B, "pack30b"); await autoPack(PACK_30NOV_C, "pack30c"); if (recs.some(r => r.id === N05.key)) await autoPack(PACK_05DEC_N, "pack05n"); if (recs.some(r => r.id === SH_06N.key)) { await autoPack(PACK_06DEC, "pack06"); await autoPack(PACK_06N_B, "pack06b"); } }
 async function autoPack(P, dir) { if (packBusy || recs.some(r => r.id === P.key) || !navigator.onLine) return; packBusy = true;
   try { const files = []; for (let i = 0; i < P.list.length; i++) { const r = await fetch(new URL(`../control/${dir}/${String(i + 1).padStart(2, "0")}.pdf`, location.href), { cache: "no-store" }); if (!r.ok) return; files.push(await r.blob()); }
     const keep = undo.slice(), AD = "Admin", before = R("ev").length; let n = 0;
