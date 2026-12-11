@@ -142,7 +142,7 @@ function blocksCard(S) {
 function delayCard(S) {
   const B = bdData(slotsFor(S.from, S.end), S.from, S.end, rigs()), R = B.rigs, h1 = v => { const t = Math.round((v || 0) * 60); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
   if (!B.all.length) return `<section class="card"><h2>Delay summary · ${monthName(month)}</h2><p class="muted" style="margin:0">No shifts captured this month yet.</p></section>`;
-  return `<section class="card"><h2>Delay summary · ${monthName(month)}</h2><p class="muted" style="margin-top:0">Lost time per machine, from the delays on each shift (Control Room breakdown times included). Times are hours:minutes.</p>
+  return `<section class="card"><h2>Delay summary · ${monthName(month)}</h2><p class="muted" style="margin-top:0">Lost time per machine, from the delays on each shift (New Control breakdown times included). Times are hours:minutes.</p>
     <div class="tbl"><table class="reg"><thead><tr><th>Machine</th><th>Shifts working</th><th>Shifts not working</th><th>Metres</th><th>Delay time</th></tr></thead><tbody>${B.mach.map(m => `<tr><td><b>${esc(m.rig)}</b></td><td class="num">${m.working}</td><td class="num">${m.down}</td><td class="num">${M1(m.metres)}</td><td class="num">${h1(m.hours)}</td></tr>`).join("")}</tbody></table></div>
     <div class="tbl" style="margin-top:12px"><table class="reg"><thead><tr><th>Delay</th>${R.map(r => `<th>${esc(r)} time</th>`).join("")}<th>Total time</th>${R.map(r => `<th>Times ${esc(r)}</th>`).join("")}</tr></thead><tbody>
       ${B.cats.map(c => `<tr><td>${esc(c.cat)}</td>${c.per.map(v => `<td class="num">${h1(v)}</td>`).join("")}<td class="num"><b>${h1(c.total)}</b></td>${c.times.map(v => `<td class="num">${v}</td>`).join("")}</tr>`).join("")}
@@ -254,10 +254,10 @@ function settingsView() {
 
 /* ---------- capture / edit a shift ---------- */
 let form = null;   // { id, isNew, date, shift, keep: Set(fileIds kept), drop: Set }
-const delayRow = (d = {}) => { const t = d.h == null || d.h === "" ? "" : Math.round(+d.h * 60), ro = d.ctrl ? ' readonly title="From the Control Room"' : "";
+const delayRow = (d = {}) => { const t = d.h == null || d.h === "" ? "" : Math.round(+d.h * 60), ro = d.ctrl ? ' readonly title="From New Control"' : "";
   return `<div class="drow${d.ctrl ? " ctrl" : ""}" ${d.ctrl ? `data-ctrl="${esc(d.ctrl)}"` : ""}><select data-k="cat" aria-label="Type of delay">${DELAY_CATS.map(c => `<option ${c === (d.cat || "Breakdowns") ? "selected" : ""}>${c}</option>`).join("")}</select>
     <input data-k="hh" inputmode="numeric" placeholder="h" value="${t === "" ? "" : Math.floor(t / 60)}" aria-label="Hours"${ro}><input data-k="mm" inputmode="numeric" placeholder="min" value="${t === "" ? "" : t % 60}" aria-label="Minutes"${ro}>
-    <input data-k="text" placeholder="What happened" value="${esc(d.text || "")}">${d.ctrl ? '<span class="ctag" title="Hours and minutes come from the Control Room">CR</span>' : '<button type="button" class="danger" data-drm aria-label="Remove this delay">×</button>'}</div>`; };
+    <input data-k="text" placeholder="What happened" value="${esc(d.text || "")}">${d.ctrl ? '<span class="ctag" title="Hours and minutes come from New Control">CR</span>' : '<button type="button" class="danger" data-drm aria-label="Remove this delay">×</button>'}</div>`; };
 async function fileChips(list) {
   return list.map(f => `<span class="fchip" data-fid="${f.id}">${f.thumb ? `<img src="${f.thumb}" alt="">` : `<span class="pdf">${/pdf/.test(f.mime) ? "PDF" : "PHOTO"}</span>`}<span>${esc(f.type)}</span><button type="button" data-view="${f.id}">View</button><button type="button" class="danger" data-frm="${f.id}">Remove</button></span>`).join("");
 }
@@ -274,7 +274,7 @@ async function openForm(id, preset) {
       <div class="grid"><label>Metres drilled <input data-f="metres" inputmode="decimal" value="${g.metres ?? ""}"></label><label>Block <input data-f="block" value="${esc(g.block || "")}"></label>
         <label>Machine hours start <input data-f="hrsFrom" inputmode="decimal" value="${esc(g.hrsFrom || "")}"></label><label>Machine hours end <input data-f="hrsTo" inputmode="decimal" value="${esc(g.hrsTo || "")}"></label></div>
       <label style="display:block;margin-top:12px">What was the problem on ${r}? <textarea data-f="problem" rows="2" style="width:100%" placeholder="Describe the breakdown or problem on this machine, e.g. drifter leaking oil, hydraulic hose burst at the boom">${esc(g.problem || "")}</textarea></label>
-      <div class="sect" style="margin:14px 0 6px">Breakdowns and delays <span class="muted" style="font-weight:500;text-transform:none;letter-spacing:0">· CR = hours and minutes from the Control Room</span></div><div data-delays>${(g.delays || []).map(delayRow).join("")}</div><button type="button" class="sm" data-dadd>+ Add a breakdown or delay</button>
+      <div class="sect" style="margin:14px 0 6px">Breakdowns and delays <span class="muted" style="font-weight:500;text-transform:none;letter-spacing:0">· CR = hours and minutes from New Control</span></div><div data-delays>${(g.delays || []).map(delayRow).join("")}</div><button type="button" class="sm" data-dadd>+ Add a breakdown or delay</button>
       <div class="sect" style="margin:14px 0 6px">Documents</div><div class="flist">${await fileChips(F.filter(f => f.rig === r))}</div>
       <div class="docs">${DOC_TYPES.map(t => `<label class="pick ${t === "Tally sheet" ? "req" : ""}">${t}<input type="file" data-type="${t}" accept="image/*,application/pdf" multiple><em class="muted" style="font-style:normal"></em></label>`).join("")}</div></div>`; };
   const cards = (await Promise.all(rigs().map(rigCard))).join("");
@@ -705,7 +705,7 @@ function fcCard() {
 addEventListener("online", () => { if (fbUser) fcSync(false); else render(); });
 
 /* ---------- link with the Control Room: its breakdown, standby and maintenance times for the drill rigs
-   come in as delays (hours and minutes only) on the matching shift. Read from the Control Room on this PC and,
+   come in as delays (hours and minutes only) on the matching shift. Read from New Control on this PC and,
    with signal, from the TKR app. ---------- */
 const CTRL_CAT = { BD: "Breakdowns", PM: "Service and maintenance", SB: "Other" }, CTRL_NAME = { BD: "Breakdown", PM: "Planned maintenance", SB: "Standby" };
 let ctrlEvs = new Map();
@@ -715,7 +715,7 @@ function takeCtrl(L) { for (const r of L) { const M = r.kind === "ev" ? ctrlEvs 
 let ctrlDocs = new Map();
 const CR_TYPE = { Checklist: "Checklist", "Job card": "Job card", "Tally sheet": "Tally sheet", "Breakdown report": "Breakdown report" };
 const ctrlFiles = () => [...ctrlDocs.values()].filter(r => !r.deleted && r.date && r.shift).map(r => ({ id: "cr_" + r.id, cr: r, remote: 1, fcId: "cr_" + r.id, shiftId: r.date + "|" + r.shift, date: r.date, shift: r.shift,
-  rig: r.machine.replace(/^TDR(\d+)/, "TDR $1"), type: CR_TYPE[r.type] || "Supporting document", name: `${r.name} (Control Room)`, mime: r.mime || "image/jpeg", size: 0, thumb: "", note: "From the Control Room", savedAt: r.editedAt || 0 }));
+  rig: r.machine.replace(/^TDR(\d+)/, "TDR $1"), type: CR_TYPE[r.type] || "Supporting document", name: `${r.name} (New Control)`, mime: r.mime || "image/jpeg", size: 0, thumb: "", note: "From New Control", savedAt: r.editedAt || 0 }));
 const withCtrlFiles = () => { files = files.filter(f => !f.cr).concat(ctrlFiles()); };
 async function crData(r) { const parts = [];
   let d = null; try { const L = await indexedDB.databases?.(); if (L && L.some(x => x.name === "tkr-control")) d = await new Promise((res, rej) => { const q = indexedDB.open("tkr-control"); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); } catch {}
@@ -756,13 +756,13 @@ function ctrlDelays(date, sh, rig) {
   return [...ctrlEvs.values()].filter(e => !e.deleted && e.machine === mc && CTRL_CAT[e.type])
     .map(e => { const s0 = Math.max(a, ctMs(e.start)), e0 = Math.min(b, e.end ? ctMs(e.end) : now), min = Math.round((e0 - s0) / 6e4); return { e, min }; })
     .filter(x => x.min > 0).sort((x, y) => ctMs(x.e.start) - ctMs(y.e.start))
-    .map(({ e, min }) => ({ cat: CTRL_CAT[e.type], h: Math.round(min / 60 * 100) / 100, text: `${e.reason || CTRL_NAME[e.type]} (Control Room${e.end ? "" : ", still going"})`, ctrl: e.id }));
+    .map(({ e, min }) => ({ cat: CTRL_CAT[e.type], h: Math.round(min / 60 * 100) / 100, text: `${e.reason || CTRL_NAME[e.type]} (New Control${e.end ? "" : ", still going"})`, ctrl: e.id }));
 }
 async function linkCtrl() {
   try { await readCtrlLocal(); } catch (e) { console.warn(e); }
   try { await readCtrlRemote(); } catch (e) { console.warn("control room not reachable", e?.code || e); }
-  withCtrlFiles(); try { await pushMdocs(); } catch (e) { console.warn("metres documents not shared with the Control Room", e); }
-  try { await pushMetresCtrl(); } catch (e) { console.warn("metres not shared with the Control Room", e); }
+  withCtrlFiles(); try { await pushMdocs(); } catch (e) { console.warn("metres documents not shared with New Control", e); }
+  try { await pushMetresCtrl(); } catch (e) { console.warn("metres not shared with New Control", e); }
   if (!ctrlEvs.size) return 0;
   const now = Date.now(), changed = [];
   for (const s of shifts) { if (s.date < FC_FROM) continue; const R2 = { ...(s.rigs || {}) }; let ch = false;
