@@ -12,6 +12,9 @@ Mark the register, add or remove employees, daily and cycle reports, flags and E
 Each employee picks their name and updates their own tasks, with links to their work in Google Drive. Works with no signal and sends changes when the signal is back.
 App admins (Muneer, Amogelang) sign in with "Manager sign in" to add employees and managers. Managers sign in to download the Excel export.
 
+## Finance (finance/) – shared online (Firebase)
+Stage 1 of the TKR finance system: purchase orders. Anyone raises a PO with the supplier's quote; approvers approve or reject; finance marks it sent, received, invoiced (invoice total and VAT checked against the PO) and paid (reference and proof of payment). PO as PDF on the TKR template, Excel export, supplier list with spend. Admins set approvers, finance people and the VAT rate under Settings. Rules: Finance block in firestore-rules.txt.
+
 ## Adding a section
 Add one line to SECTIONS in index.html and a folder with the section's page, and add its files to sw.js.
 

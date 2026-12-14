@@ -1,5 +1,5 @@
 rules_version = '2';
-// TKR Operations app – rules updated 21 Nov 2026 (GET Forecast open to view; members sign in with name and PIN)
+// TKR Operations app – rules updated 14 Dec 2026 (Finance: purchase orders added)
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -221,6 +221,30 @@ service cloud.firestore {
     match /training/{id} {
       allow read: if tmViewer();
       allow write: if tmEditor();
+    }
+    // ---------- Finance: purchase orders (anyone raises; approvers and finance listed in config/finance) ----------
+    function finHas() { return exists(/databases/$(database)/documents/config/finance); }
+    function finFinance() { return isAdmin() || (signedIn() && finHas() && myEmail() in get(/databases/$(database)/documents/config/finance).data.get('finance', [])); }
+    function finApprover() { return isAdmin() || (signedIn() && finHas() && myEmail() in get(/databases/$(database)/documents/config/finance).data.get('approvers', [])); }
+    match /po/{id} {
+      allow read: if finFinance() || finApprover() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'Raised'
+        && request.resource.data.keys().hasOnly(['no', 'seq', 'date', 'uid', 'raisedBy', 'raisedEmail', 'supplierId', 'supplier', 'newSupplier', 'costCentre', 'machine', 'reason', 'lines', 'vatRate', 'sub', 'vat', 'total', 'status', 'files', 'createdAt', 'history']);
+      allow update: if finFinance() || finApprover();
+      allow delete: if isAdmin();
+    }
+    match /poFiles/{id} {
+      allow read: if finFinance() || finApprover() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
+      allow update, delete: if finFinance();
+    }
+    match /poSeq/{n} {   // each PO number can be taken once
+      allow read, create: if signedIn();
+      allow update: if signedIn() && n == 'top';
+    }
+    match /poSuppliers/{id} {
+      allow read: if signedIn();
+      allow write: if finFinance();
     }
   }
 }

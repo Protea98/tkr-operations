@@ -1,0 +1,32 @@
+.lines{min-width:620px}
+.lines td{padding:4px}
+.lines input{min-height:40px;padding:7px 8px;font-size:15px}
+.lines .q{width:80px}.lines .p{width:130px}
+.totals{display:grid;grid-template-columns:auto auto;gap:4px 18px;justify-content:end;margin-top:10px;font-size:15px}
+.totals b{font-family:var(--mono);text-align:right}
+.totals .big{font-size:18px;color:var(--gold)}
+.polist{display:flex;flex-direction:column;gap:8px}
+.po{display:grid;grid-template-columns:1fr auto;gap:4px 12px;text-align:left;width:100%;background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--line);border-radius:10px;padding:12px 14px;margin:0;font-weight:400}
+.po b{font-family:var(--display);font-size:18px}
+.po .amt{font-family:var(--mono);font-weight:700;text-align:right}
+.po .meta{color:var(--muted);font-size:13.5px}
+.po.s-Raised{border-left-color:var(--gold)}
+.po.s-Approved,.po.s-Sent,.po.s-Received,.po.s-Invoiced{border-left-color:#3d7fc4}
+.po.s-Paid,.po.s-Closed{border-left-color:var(--ok)}
+.po.s-Rejected{border-left-color:var(--bad)}
+.st.s-Raised{color:var(--gold)} .st.s-Rejected{color:var(--bad)} .st.s-Paid,.st.s-Closed{color:var(--ok)}
+.st.s-Approved,.st.s-Sent,.st.s-Received,.st.s-Invoiced{color:#3d7fc4}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:10px 0}
+.kv div{background:var(--panel2);border-radius:8px;padding:8px 10px}
+.kv span{display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);font-weight:600}
+.kv b{font-weight:600}
+.steps{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}
+.steps span{font-size:12px;padding:3px 9px;border-radius:99px;border:1px solid var(--line);color:var(--muted)}
+.steps span.done{border-color:var(--ok);color:var(--ok)}
+.steps span.now{border-color:var(--gold);color:var(--gold);font-weight:700}
+.warn{border:1px solid var(--bad);color:var(--bad);border-radius:8px;padding:8px 10px;font-size:14px;margin:8px 0}
+.act{border-top:1px solid var(--line);margin-top:14px;padding-top:12px}
+.act .form{margin-bottom:10px}
+.band .who button{color:#f2efe8!important;border-color:#5a554b}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111;color:#fff;padding:10px 16px;border-radius:8px;z-index:40;max-width:90vw;font-size:14px}
+.hist{font-size:13px;color:var(--muted);margin:4px 0 0;padding-left:18px}

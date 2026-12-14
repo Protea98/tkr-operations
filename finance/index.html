@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Finance · TKR</title>
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="../manifest.webmanifest">
+<link rel="icon" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/maskable-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="fin.css">
+</head>
+<body>
+<div class="band"><div class="in">
+  <a href="../" class="logolink" aria-label="TKR home"><img class="logo" src="../icons/logo-96.png" alt="TKR Operations"></a>
+  <div><h1>Finance</h1><div class="sub">TKR Operations · Purchase orders</div></div>
+  <div class="who"><span id="who"></span><button id="signBtn" class="ghost sm">Finance sign in</button></div>
+</div></div>
+
+<div class="wrap">
+  <div id="net" class="info" hidden></div>
+  <nav class="tabs" role="tablist" id="tabs"></nav>
+  <div id="main"></div>
+</div>
+
+<div class="scrim" id="signDlg" hidden>
+  <form class="panel" id="signForm" style="max-width:420px">
+    <h2>Finance sign in</h2>
+    <p class="muted">For finance, approvers and admins. Anyone else can raise a purchase order without signing in.</p>
+    <label>Username or email<input id="sEmail" autocomplete="username" autocapitalize="none" required></label>
+    <label style="margin-top:10px">Password<input id="sPass" type="password" autocomplete="current-password" required></label>
+    <p class="flag" id="sErr" role="status"></p>
+    <div class="acts"><button type="button" class="ghost" id="sCancel">Cancel</button><button class="primary">Sign in</button></div>
+  </form>
+</div>
+<div id="modal"></div>
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="../lib/xlsx.full.min.js"></script>
+<script type="module" src="app.js"></script>
+<script src="../lib/nav.js"></script>
+</body>
+</html>
