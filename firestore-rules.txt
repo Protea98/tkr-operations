@@ -1,5 +1,5 @@
 rules_version = '2';
-// TKR Operations app – rules updated 14 Dec 2026 (Finance: purchase orders, creditors, bank, Tharisa invoices, VAT, payroll, assets)
+// TKR Operations app – rules updated 14 Dec 2026 (Finance: requisitions, purchase orders, creditors, bank, Tharisa invoices, VAT, payroll, assets; open for exploring)
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -224,17 +224,20 @@ service cloud.firestore {
     }
     // ---------- Finance: purchase orders (anyone raises; approvers and finance listed in config/finance) ----------
     function finHas() { return exists(/databases/$(database)/documents/config/finance); }
-    function finFinance() { return isAdmin() || (signedIn() && finHas() && myEmail() in get(/databases/$(database)/documents/config/finance).data.get('finance', [])); }
-    function finApprover() { return isAdmin() || (signedIn() && finHas() && myEmail() in get(/databases/$(database)/documents/config/finance).data.get('approvers', [])); }
+    // open for exploring: until an admin sets explore to false in config/finance, everyone using the app can see and use Finance
+    function finOpen() { return signedIn() && (!finHas() || get(/databases/$(database)/documents/config/finance).data.get('explore', true) == true); }
+    function finFinance() { return isAdmin() || finOpen() || (signedIn() && finHas() && myEmail() in get(/databases/$(database)/documents/config/finance).data.get('finance', [])); }
+    function finApprover() { return isAdmin() || finOpen() || (signedIn() && finHas() && myEmail() in get(/databases/$(database)/documents/config/finance).data.get('approvers', [])); }
     function finIn(k) { return signedIn() && finHas() && myEmail() in get(/databases/$(database)/documents/config/finance).data.get(k, []); }
-    function finMgmt() { return isAdmin() || finIn('management'); }
-    function finPayroll() { return isAdmin() || finIn('payroll'); }
-    function finClock() { return isAdmin() || finIn('clockings'); }
+    function finMgmt() { return isAdmin() || finOpen() || finIn('management'); }
+    function finBuyer() { return isAdmin() || finOpen() || finIn('buyers'); }
+    function finPayroll() { return isAdmin() || finOpen() || finIn('payroll'); }
+    function finClock() { return isAdmin() || finOpen() || finIn('clockings'); }
     function finSupArea() { return finIn('supervisors') ? get(/databases/$(database)/documents/config/finance).data.get('supArea', {}).get(myEmail(), '') : ''; }
     match /po/{id} {
       allow read: if finFinance() || finApprover() || finMgmt() || (signedIn() && resource.data.uid == request.auth.uid);
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'Raised'
-        && request.resource.data.keys().hasOnly(['no', 'seq', 'date', 'uid', 'raisedBy', 'raisedEmail', 'supplierId', 'supplier', 'newSupplier', 'costCentre', 'machine', 'reason', 'lines', 'vatRate', 'sub', 'vat', 'total', 'status', 'files', 'createdAt', 'history']);
+        && request.resource.data.keys().hasOnly(['no', 'seq', 'date', 'uid', 'raisedBy', 'raisedEmail', 'supplierId', 'supplier', 'newSupplier', 'costCentre', 'machine', 'reason', 'lines', 'vatRate', 'sub', 'vat', 'total', 'status', 'files', 'createdAt', 'history', 'reqNo']);
       allow update: if finFinance() || finApprover();
       allow delete: if isAdmin();
     }
@@ -263,9 +266,20 @@ service cloud.firestore {
         || (finSupArea() != '' && request.resource.data.kind in ['inv', 'pay'] && request.resource.data.get('cc', '') == finSupArea());
       allow delete: if finFinance() || (finPayroll() && resource.data.kind in ['emp', 'emprate', 'payrun']);
     }
+    // material requisitions: anyone asks, finance approves or declines, the quotations person attaches quotes and raises the PO
+    match /req/{id} {
+      allow read: if finFinance() || finBuyer() || finMgmt() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'Waiting for finance';
+      allow update: if finFinance() || finBuyer();
+      allow delete: if isAdmin();
+    }
+    match /reqSeq/{n} {
+      allow read, create: if signedIn();
+      allow update: if signedIn() && n == 'top';
+    }
     match /finFiles/{id} {
-      allow read: if finFinance() || finMgmt() || finSupArea() != '';
-      allow create: if finFinance() || finSupArea() != '';
+      allow read: if finFinance() || finMgmt() || finBuyer() || finSupArea() != '';
+      allow create: if finFinance() || finBuyer() || finSupArea() != '';
       allow delete: if finFinance();
     }
   }

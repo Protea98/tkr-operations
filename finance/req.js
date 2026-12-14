@@ -1,0 +1,136 @@
+/* TKR Finance — material requisitions, the step before a PO.
+   Anyone asks for material (what, how many, which machine). Finance approves or declines it.
+   Approved requisitions go to the person who gets the quotations; they attach the quotes and raise the PO from it. */
+import { collection, doc, setDoc, getDoc, updateDoc, onSnapshot, query, where, arrayUnion } from "../lib/firebase.js";
+
+let C = null, reqs = [], unsub = null, key = "", draft = null, open = "";
+const $ = id => document.getElementById(id);
+const v = id => ($(id)?.value || "").trim();
+const STEPS = ["Waiting for finance", "Approved – getting quotations", "PO raised"];
+export function init(ctx) { C = ctx; }
+export const list = () => reqs;
+export function subscribe() {
+  const R = C.roles, all = R.isFin() || R.isBuy() || R.isMgmt(), k = all ? "all" : "mine:" + C.user().uid;
+  if (k === key) return; key = k; if (unsub) unsub();
+  const q = all ? collection(C.db, "req") : query(collection(C.db, "req"), where("uid", "==", C.user().uid));
+  unsub = onSnapshot(q, s => { reqs = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.seq || 0) - (a.seq || 0)); C.soft(); }, e => console.warn(e));
+}
+export function stop() { if (unsub) unsub(); unsub = null; key = ""; reqs = []; }
+export const counts = () => ({ toApprove: reqs.filter(r => r.status === "Waiting for finance").length, toQuote: reqs.filter(r => r.status === "Approved – getting quotations").length });
+
+const E = s => C.h.esc(s), D = s => C.h.fmtD(s);
+const newDraft = () => ({ name: C.myName(), coy: "", cc: "", supplier: "", need: "", lines: [{ desc: "", qty: 1, fleet: "" }] });
+
+/* ---------- views ---------- */
+export function view(v) {
+  if (open) { const r = reqs.find(x => x.id === open); if (r) return detail(r); open = ""; }
+  if (v === "req") return form();
+  if (v === "myreq") return table(reqs.filter(r => r.uid === C.user().uid), "My requests", "Requests you made on this phone or computer, and where each one is");
+  if (v === "reqok") return table(reqs.filter(r => r.status === "Waiting for finance"), "Requisitions to approve", "Approve or decline each request. Approved requests go to get quotations");
+  if (v === "quotes") return table(reqs.filter(r => r.status === "Approved – getting quotations"), "Get quotations", "Approved requests: get the quotes, attach them and raise the PO");
+  return "";
+}
+function form() {
+  if (!draft) draft = newDraft();
+  const d = draft;
+  return `<section class="card"><h2>Request material</h2>
+  <p class="muted">Say what you need. Finance approves it, then the quotations are done and the PO is raised.</p>
+  <div class="form"><label>Your name<input data-r="name" value="${E(d.name)}" maxlength="60"></label><label>Coy no. (if you have one)<input data-r="coy" value="${E(d.coy)}" maxlength="20"></label>
+  <label>For<select data-r="cc"><option value="">Choose</option>${C.costCentres().map(c => `<option ${c === d.cc ? "selected" : ""}>${E(c)}</option>`).join("")}</select></label>
+  <label>Needed by<input data-r="need" type="date" value="${E(d.need)}"></label><label class="full">Preferred supplier (if any)<input data-r="supplier" value="${E(d.supplier)}" maxlength="80"></label></div>
+  <h3>What you need</h3>
+  <div class="tbl"><table class="lines"><thead><tr><th>Description</th><th>Qty</th><th>Machine (fleet no.)</th><th></th></tr></thead><tbody>
+  ${d.lines.map((l, i) => `<tr><td><input data-rl="${i}" data-k="desc" value="${E(l.desc)}" maxlength="120"></td><td class="q"><input data-rl="${i}" data-k="qty" type="number" min="0" step="any" inputmode="decimal" value="${E(l.qty)}"></td>
+    <td class="p"><input data-rl="${i}" data-k="fleet" value="${E(l.fleet)}" maxlength="20" placeholder="e.g. TKRH020"></td><td><button type="button" class="ghost sm" data-rq="del" data-i="${i}" ${d.lines.length < 2 ? "disabled" : ""} aria-label="Remove line">✕</button></td></tr>`).join("")}
+  </tbody></table></div>
+  <div class="row" style="justify-content:space-between;margin-top:10px"><button type="button" data-rq="add">Add a line</button><div class="row"><button type="button" class="ghost" data-rq="clear">Clear</button><button type="button" class="primary" data-rq="send">Send request</button></div></div></section>`;
+}
+function table(L, title, sub) {
+  return `<h2 style="margin:0">${title}</h2><p class="muted" style="margin:4px 0 12px">${sub}</p>` + (L.length ? `<div class="polist">${L.map(r => `<button type="button" class="po ${r.status === "Declined" ? "s-Rejected" : r.status === "PO raised" ? "s-Paid" : r.status.startsWith("Approved") ? "s-Approved" : "s-Raised"}" data-rq="open" data-id="${r.id}">
+    <span><b>${E(r.no)}</b> <span class="st">${E(r.status)}</span></span><span class="amt">${r.lines.length} item${r.lines.length > 1 ? "s" : ""}</span>
+    <span class="meta">${E(r.name)} · ${E(r.cc)} · ${E(r.lines.map(l => l.desc).join(", ").slice(0, 80))}</span><span class="meta">${D(r.date)}</span></button>`).join("")}</div>` : `<div class="empty card"><b>Nothing here</b></div>`);
+}
+function detail(r) {
+  const R = C.roles, at = STEPS.indexOf(r.status);
+  const steps = r.status === "Declined" ? `<span class="done">Sent</span><span class="now" style="color:var(--bad);border-color:var(--bad)">Declined</span>` : STEPS.map((s, i) => `<span class="${i < at ? "done" : i === at ? "now" : ""}">${s}</span>`).join("");
+  const kv = [["Date", D(r.date)], ["Requested by", r.name + (r.coy ? ` (Coy ${r.coy})` : "")], ["For", r.cc], ["Needed by", D(r.need)], ["Preferred supplier", r.supplier], ["Approved by", r.okBy ? `${r.okBy}, ${D(r.okDate)}` : ""], ["PO", r.poNo]].filter(x => x[1]);
+  let act = "";
+  if (r.status === "Waiting for finance" && R.isFin()) act = `<div class="act"><h3 style="margin-top:0">Finance</h3><div class="form"><label class="full">Comment (needed when declining)<input id="rqNote" maxlength="200"></label></div>
+    <div class="row" style="justify-content:flex-end"><button class="danger" data-rq="no">Decline</button><button class="primary" data-rq="ok">Approve</button></div></div>`;
+  if (r.status === "Approved – getting quotations" && (R.isBuy() || R.isFin())) act = `<div class="act"><h3 style="margin-top:0">Quotations</h3>
+    ${(r.quotes || []).length ? `<div class="files">${r.quotes.map((q, i) => `<div class="file"><span>${E(q.supplier)} · ${C.h.money(q.total)}</span><button class="sm" data-rq="qfile" data-i="${i}">${E(q.name)}</button></div>`).join("")}</div>` : `<p class="muted">No quotations attached yet.</p>`}
+    <div class="form" style="margin-top:10px"><label>Supplier<input id="qSup" maxlength="80" list="qSupL"></label><datalist id="qSupL">${C.suppliers().map(s => `<option value="${E(s.name)}">`).join("")}</datalist>
+    <label>Quote total incl. VAT<input id="qTot" type="number" step="0.01" inputmode="decimal"></label><label>Quotation (photo or PDF)<input id="qFile" type="file" accept="image/*,application/pdf"></label></div>
+    <div class="row" style="justify-content:space-between;margin-top:10px"><button data-rq="qadd">Attach quotation</button>${(r.quotes || []).length ? `<button class="primary" data-rq="po">Raise the PO from this request</button>` : ""}</div></div>`;
+  return `<section class="card"><div class="row" style="justify-content:space-between"><button class="ghost sm" data-rq="back">‹ Back to the list</button><button data-rq="pdf">Requisition as PDF</button></div>
+  <h2 style="margin-top:10px">${E(r.no)} <span class="st">${E(r.status)}</span></h2><div class="steps">${steps}</div>
+  ${r.status === "Declined" ? `<div class="warn">Declined by ${E(r.noBy)}: ${E(r.noNote)}</div>` : ""}
+  <div class="kv">${kv.map(([l, x]) => `<div><span>${l}</span><b>${E(x)}</b></div>`).join("")}</div>
+  <div class="tbl"><table><thead><tr><th>Description</th><th class="num">Qty</th><th>Machine</th></tr></thead><tbody>${r.lines.map(l => `<tr><td>${E(l.desc)}</td><td class="num">${l.qty}</td><td>${E(l.fleet || "")}</td></tr>`).join("")}</tbody></table></div>
+  ${act}
+  <h3>History</h3><ul class="hist">${(r.history || []).map(h => `<li>${new Date(h.at).toLocaleString("en-ZA", { dateStyle: "short", timeStyle: "short" })} · ${E(h.what)} · ${E(h.by)}${h.note ? " · " + E(h.note) : ""}</li>`).join("")}</ul></section>`;
+}
+
+/* ---------- actions ---------- */
+async function nextNo() {
+  let n = 0; try { const s = await getDoc(doc(C.db, "reqSeq", "top")); n = (s.exists() && s.data().n) || 0; } catch {}
+  for (let i = 1; i <= 50; i++) { try { await setDoc(doc(C.db, "reqSeq", String(n + i)), { at: Date.now(), uid: C.user().uid }); setDoc(doc(C.db, "reqSeq", "top"), { n: n + i }).catch(() => {}); return n + i; } catch (x) { if (x?.code !== "permission-denied") throw x; } }
+  throw new Error("No requisition number could be given. Try again.");
+}
+const hist = (what, note = "") => arrayUnion({ at: Date.now(), by: C.myName() || "Finance", what, note });
+export async function click(b) {
+  const a = b.dataset.rq, r = reqs.find(x => x.id === (b.dataset.id || open));
+  try {
+    if (a === "add") draft.lines.push({ desc: "", qty: 1, fleet: "" });
+    else if (a === "del") draft.lines.splice(+b.dataset.i, 1);
+    else if (a === "clear") draft = newDraft();
+    else if (a === "open") { open = b.dataset.id; scrollTo(0, 0); }
+    else if (a === "back") open = "";
+    else if (a === "send") {
+      const d = draft, lines = d.lines.filter(l => l.desc.trim() && Number(l.qty) > 0);
+      const miss = [!d.name.trim() && "your name", !d.cc && "what it is for", !lines.length && "at least one item with a quantity"].filter(Boolean);
+      if (miss.length) { C.h.toast("Fill in " + miss.join(", ") + "."); return; }
+      b.disabled = true; const seq = await nextNo(), no = "REQ-" + String(seq).padStart(4, "0"), now = Date.now();
+      await setDoc(doc(C.db, "req", no), { no, seq, date: C.h.today(), uid: C.user().uid, email: C.email(), name: d.name.trim(), coy: d.coy.trim(), cc: d.cc, supplier: d.supplier.trim(), need: d.need,
+        lines: lines.map(l => ({ desc: l.desc.trim(), qty: Number(l.qty), fleet: l.fleet.trim().toUpperCase() })), status: "Waiting for finance", createdAt: now, history: [{ at: now, by: d.name.trim(), what: "Requested" }] });
+      C.lsSet("finName", d.name.trim()); draft = newDraft(); C.h.toast(`${no} sent to finance.`); C.go("myreq"); return;
+    }
+    else if (a === "ok") { await updateDoc(doc(C.db, "req", r.id), { status: "Approved – getting quotations", okBy: C.myName() || "Finance", okDate: C.h.today(), history: hist("Approved", v("rqNote")) }); C.h.toast("Approved – sent for quotations"); }
+    else if (a === "no") { if (!v("rqNote")) { C.h.toast("Write why it is declined."); return; } await updateDoc(doc(C.db, "req", r.id), { status: "Declined", noBy: C.myName() || "Finance", noNote: v("rqNote"), history: hist("Declined", v("rqNote")) }); C.h.toast("Declined"); }
+    else if (a === "qadd") {
+      const f = $("qFile")?.files?.[0]; if (!v("qSup") || !(Number(v("qTot")) > 0) || !f) { C.h.toast("Fill in the supplier, the total and attach the quotation."); return; }
+      b.disabled = true; const file = await C.h.readFile(f), id = "q-" + r.id + "-" + Date.now();
+      await setDoc(doc(C.db, "finFiles", id), { name: file.name, type: file.type, data: file.data, uid: C.user().uid, owner: "quote", at: Date.now() });
+      await updateDoc(doc(C.db, "req", r.id), { quotes: arrayUnion({ supplier: v("qSup"), total: Math.round(Number(v("qTot")) * 100) / 100, name: file.name, file: id }), history: hist("Quotation from " + v("qSup")) }); C.h.toast("Quotation attached");
+    }
+    else if (a === "qfile") return C.h.openFile(r.quotes[+b.dataset.i].file, "finFiles");
+    else if (a === "po") { const q = [...(r.quotes || [])].sort((x, y) => x.total - y.total)[0];
+      return C.startPo({ req: r, supplier: q?.supplier || r.supplier, quoteFile: q?.file || "", quoteName: q?.name || "" }); }
+    else if (a === "pdf") return pdf(r);
+  } catch (e) { b.disabled = false; e?.code ? C.h.fail(e) : C.h.toast(e.message || String(e)); return; }
+  C.render();
+}
+export function input(el) {
+  if (!draft) return false;
+  if (el.dataset.r) { draft[el.dataset.r] = el.value; return true; }
+  if (el.dataset.rl != null) { draft.lines[+el.dataset.rl][el.dataset.k] = el.value; return true; }
+  return false;
+}
+export const isOpen = () => !!open;
+export function close() { open = ""; }
+/* the PO raised from a requisition marks it done */
+export async function poRaised(reqId, poNo) { await updateDoc(doc(C.db, "req", reqId), { status: "PO raised", poNo, history: hist("PO " + poNo + " raised") }); }
+
+async function pdf(r) {
+  await C.h.loadLib("../lib/jspdf.umd.min.js"); await C.h.loadLib("../lib/jspdf.plugin.autotable.min.js");
+  const { jsPDF } = window.jspdf, P = new jsPDF({ unit: "mm", format: "a4" }), W = 210, M = 14, GOLD = [212, 161, 42], BLACK = [17, 17, 17];
+  let logo = null; try { const bl = await (await fetch("../icons/icon-192.png")).blob(); logo = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(bl); }); } catch {}
+  P.setFillColor(...BLACK); P.rect(0, 0, W, 30, "F"); P.setFillColor(...GOLD); P.rect(0, 30, W, 1.6, "F"); if (logo) P.addImage(logo, "PNG", M, 5, 20, 20);
+  P.setTextColor(255, 255, 255); P.setFont("helvetica", "bold"); P.setFontSize(17); P.text("TKR OPERATIONS", M + 25, 14);
+  P.setTextColor(...GOLD); P.setFontSize(10); P.text("MATERIAL REQUISITION", M + 25, 21); P.setFontSize(13); P.text(r.no, W - M, 17, { align: "right" });
+  P.setTextColor(...BLACK); P.setFont("helvetica", "normal"); P.setFontSize(10.5); let y = 42;
+  [["Requested by", r.name + (r.coy ? ` (Coy ${r.coy})` : "")], ["Date", D(r.date)], ["For", r.cc], ["Needed by", D(r.need) || "-"], ["Preferred supplier", r.supplier || "-"], ["Status", r.status], ["Approved by", r.okBy ? `${r.okBy} (${D(r.okDate)})` : "-"], ["PO", r.poNo || "-"]]
+    .forEach(([l, x], i) => { P.setFont("helvetica", "bold"); P.text(l + ":", M + (i % 2) * 95, y); P.setFont("helvetica", "normal"); P.text(String(x), M + 38 + (i % 2) * 95, y); if (i % 2) y += 7; });
+  P.autoTable({ startY: y + 4, margin: { left: M, right: M }, theme: "grid", head: [["Description", "Qty", "Fleet no."]], body: r.lines.map(l => [l.desc, String(l.qty), l.fleet || ""]), headStyles: { fillColor: BLACK, textColor: GOLD }, columnStyles: { 1: { halign: "right", cellWidth: 20 }, 2: { cellWidth: 35 } } });
+  P.save(`${r.no}.pdf`);
+}

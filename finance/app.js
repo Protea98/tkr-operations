@@ -7,6 +7,7 @@ import {
   onSnapshot, query, where, arrayUnion, arrayRemove,
 } from "../lib/firebase.js";
 import * as B from "./books.js";
+import * as Q from "./req.js";
 import { spConfigured, spInit, spReady, spWho, spSignIn, spUpload } from "../lib/sharepoint.js";
 
 const firebaseConfig = {
@@ -45,14 +46,17 @@ function fail(e) { console.warn(e); toast(e?.code === "permission-denied" ? "You
 let user = null, email = "", cfg = { approvers: [], finance: [], vatRate: 15 }, suppliers = [], pos = [], view = "home", openPo = null;
 let unsubs = [], draft = null;
 const isAdmin = () => ADMINS.includes(email);
-const isFin = () => isAdmin() || (!!email && (cfg.finance || []).includes(email));
-const isAppr = () => isAdmin() || (!!email && (cfg.approvers || []).includes(email));
+/* open for exploring: until an admin closes it in Settings, everyone sees and can use every part of Finance without signing in */
+const X = () => cfg.explore !== false;
+const isFin = () => isAdmin() || X() || (!!email && (cfg.finance || []).includes(email));
+const isAppr = () => isAdmin() || X() || (!!email && (cfg.approvers || []).includes(email));
 const inList = k => !!email && (cfg[k] || []).includes(email);
-const isMgmt = () => isAdmin() || inList("management");
+const isMgmt = () => isAdmin() || X() || inList("management");
+const isBuy = () => isAdmin() || X() || inList("buyers");
 const isSup = () => inList("supervisors") && !!supArea();
 const supArea = () => (cfg.supArea || {})[email] || "";
-const isPay = () => isAdmin() || inList("payroll");
-const isClock = () => isAdmin() || inList("clockings");
+const isPay = () => isAdmin() || X() || inList("payroll");
+const isClock = () => isAdmin() || X() || inList("clockings");
 const staff = () => isFin() || isAppr() || isMgmt();
 const vatRate = () => Number(cfg.vatRate ?? 15);
 const myName = () => user && !user.isAnonymous ? showName(email) : (lsGet("finName") || "");
@@ -82,11 +86,13 @@ addEventListener("online", () => net("")); addEventListener("offline", () => net
 let spCfg = null;
 const SP = { configured: () => spConfigured(spCfg), ready: () => spReady(), who: () => spWho(), signIn: () => spSignIn(), upload: (f, n, b) => spUpload(f, n, b) };
 function start() {
-  unsubs.forEach(f => f()); unsubs = []; pos = []; B.stop();
+  unsubs.forEach(f => f()); unsubs = []; pos = []; B.stop(); Q.stop();
+  Q.init({ db, roles: { isFin, isBuy, isMgmt }, user: () => user, email: () => email, myName, suppliers: () => suppliers, costCentres: () => cfg.costCentres || COST_CENTRES, soft, render: () => render(),
+    go, lsSet, startPo, h: { esc, money, fmtD, today, toast, fail, readFile, openFile, loadLib } });
   B.init({ db, roles: { isAdmin, isFin, isAppr, isMgmt, isSup, isPay, isClock, supArea }, cfg: () => cfg, pos: () => pos, suppliers: () => suppliers, user: () => user,
     myName, vatRate, COST_CENTRES, soft, render: () => render(), sp: SP, h: { esc, money, fmtD, today, toast, fail, readFile, openFile, loadLib } });
   if (!user.isAnonymous) getDoc(doc(db, "fcSettings", "sharepoint")).then(async s => { spCfg = s.exists() ? s.data() : null; if (spConfigured(spCfg)) { try { await spInit(spCfg); } catch (e) { console.warn(e); } } }).catch(() => {});
-  unsubs.push(onSnapshot(doc(db, "config", "finance"), s => { cfg = { approvers: [], finance: [], vatRate: 15, ...(s.exists() ? s.data() : {}) }; subPos(); B.subscribe(); soft(); }, () => {}));
+  unsubs.push(onSnapshot(doc(db, "config", "finance"), s => { cfg = { approvers: [], finance: [], vatRate: 15, ...(s.exists() ? s.data() : {}) }; subPos(); B.subscribe(); Q.subscribe(); soft(); }, () => {}));
   unsubs.push(onSnapshot(collection(db, "poSuppliers"), s => { suppliers = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name)); soft(); }, () => {}));
   subPos(); render();
 }
@@ -102,8 +108,12 @@ function subPos() {
 
 /* ---------- home: one tile per job, only the jobs this person may do ---------- */
 const TILES = () => [
-  ["raise", "Raise a PO", "Order something, with the supplier's quote", true, '<path d="M12 5v14M5 12h14"/>'],
-  ["mine", "My POs", "Follow the POs you raised", true, '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'],
+  ["req", "Request material", "Ask for what you need – finance approves it", true, '<path d="M9 2h6v4H9zM6 4h12v18H6z"/><path d="M9 11h6M9 15h6"/>'],
+  ["myreq", "My requests", "Follow the requests you made", true, '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'],
+  ["reqok", "Approve requisitions", "Requests waiting for finance", isFin(), '<path d="M20 6L9 17l-5-5"/>', Q.counts().toApprove],
+  ["quotes", "Get quotations", "Approved requests: quotes, then the PO", isBuy() || isFin(), '<path d="M4 4h16v12H5.2L4 17.2z"/><path d="M8 9h8M8 12h5"/>', Q.counts().toQuote],
+  ["raise", "Raise a PO", "Order with the supplier's quote", isBuy() || isFin(), '<path d="M12 5v14M5 12h14"/>'],
+  ["mine", "My POs", "Follow the POs you raised", isBuy() || isFin() || pos.some(p => p.uid === user.uid), '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'],
   ["approve", "Approve POs", "POs waiting for approval", isAppr(), '<path d="M20 6L9 17l-5-5"/>', pos.filter(p => p.status === "Raised").length],
   ["all", "All POs", "Every PO, with filters and Excel", staff(), '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'],
   ["open", "Open POs", "Not yet received, or not yet invoiced", staff(), '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', openLists().reduce((n, [, l]) => n + l.length, 0)],
@@ -118,12 +128,12 @@ const TILES = () => [
   ["payroll", "Payroll and payslips", "PAYE, UIF and SDL, payslips", isPay(), '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 8h5M16 12h5"/>'],
   ["assets", "Asset register", "Company assets, cost and location", isFin() || isMgmt(), '<path d="M21 16V8l-9-5-9 5v8l9 5z"/><path d="M3.3 7L12 12l8.7-5M12 22V12"/>'],
   ["suppliers", "Suppliers", "The supplier list", isFin(), '<path d="M3 21h18M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/>'],
-  ["settings", "Settings", "People, VAT, accounts, tax tables, backup", isAdmin(), '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'],
+  ["settings", "Settings", "People, VAT, accounts, tax tables, backup", isAdmin() || X(), '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'],
 ].filter(t => t[3]);
 function homeView() {
   return `<div class="tiles">${TILES().map(([k, t, d, , ic, n]) => `<button type="button" class="tile" data-v="${k}"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic}</svg></span>
     <span><b>${esc(t)}${n ? ` <span class="cnt">${n}</span>` : ""}</b><small>${esc(d)}</small></span></button>`).join("")}</div>
-    ${user.isAnonymous ? `<p class="muted" style="margin-top:14px">Finance, approvers and managers: tap Finance sign in at the top.</p>` : ""}`;
+    ${X() ? `<p class="info" style="margin-top:14px">Open for exploring: everyone can see and use every part of Finance without signing in. Muneer or Amogelang closes it under Settings when Finance starts for real.</p>` : user.isAnonymous ? `<p class="muted" style="margin-top:14px">Finance, approvers and managers: tap Finance sign in at the top.</p>` : ""}`;
 }
 function tabs() {
   if (view !== "home" && !TILES().some(t => t[0] === view)) view = "home";
@@ -131,7 +141,15 @@ function tabs() {
   $("tabs").innerHTML = view === "home" ? "" : `<button type="button" class="ghost sm" data-v="home">‹ Finance home</button>`;
 }
 $("tabs").onclick = e => { const b = e.target.closest("[data-v]"); if (b) go(b.dataset.v); };
-function go(v) { view = v; openPo = null; render(); scrollTo(0, 0); }
+function go(v) { view = v; openPo = null; Q.close(); render(); scrollTo(0, 0); }
+/* the PO raised from an approved requisition: its lines, cost centre, machine and the chosen quotation */
+async function startPo(p) {
+  const r = p.req, s = suppliers.find(x => x.name.toLowerCase() === String(p.supplier || "").toLowerCase());
+  let file = null; if (p.quoteFile) { try { const d = await getDoc(doc(db, "finFiles", p.quoteFile)); if (d.exists()) file = { name: d.data().name, type: d.data().type, data: d.data().data }; } catch {} }
+  draft = { ...newDraft(), supplierId: s ? s.id : (p.supplier ? "other" : ""), supplierOther: s ? "" : (p.supplier || ""), costCentre: r.cc, machine: (r.lines.find(l => l.fleet) || {}).fleet || "",
+    reason: `${r.no}: ${r.lines.map(l => l.desc).join(", ")}`.slice(0, 200), lines: r.lines.map(l => ({ desc: l.desc, qty: l.qty, price: "" })), file, reqId: r.id };
+  Q.close(); view = "raise"; openPo = null; render(); scrollTo(0, 0); toast(`Filled in from ${r.no}. Type the prices from the quotation and submit.`);
+}
 
 let held = false;
 /* Live updates must not wipe what someone is typing: wait until they leave the field. */
@@ -147,6 +165,7 @@ function render() {
   tabs();
   const m = $("main");
   if (openPo) { m.innerHTML = poView(openPo); return; }
+  if (["req", "myreq", "reqok", "quotes"].includes(view)) { m.innerHTML = Q.view(view); return; }
   if (view === "home") m.innerHTML = homeView();
   else if (view === "raise") m.innerHTML = raiseView();
   else if (view === "mine") m.innerHTML = listView(pos.filter(p => p.uid === user.uid), "My purchase orders", false);
@@ -206,7 +225,7 @@ $("main").addEventListener("input", e => {
     $("totals").innerHTML = totalsHtml(sums(draft.lines));
   }
 });
-$("main").addEventListener("input", e => { if (view !== "raise") B.input(e.target); });
+$("main").addEventListener("input", e => { if (view !== "raise" && !Q.input(e.target)) B.input(e.target); });
 $("main").addEventListener("change", async e => {
   if (await B.change(e.target)) return;
   if (e.target.id === "quote" && draft) {
@@ -243,6 +262,7 @@ async function saveFile(poId, kind, file, onPo = true) {
 }
 
 $("main").addEventListener("click", async e => {
+  const rq = e.target.closest("[data-rq]"); if (rq) { Q.click(rq); return; }
   const bk = e.target.closest("[data-b]"); if (bk) { if (!e.target.closest("select,input,a") || bk.tagName === "BUTTON") B.click(bk); return; }
   const tile = e.target.closest(".tile[data-v]"); if (tile) { go(tile.dataset.v); return; }
   const b = e.target.closest("button,[data-open]"); if (!b) return;
@@ -262,6 +282,7 @@ $("main").addEventListener("click", async e => {
   if (b.dataset.rmuser) { const [lvl, em] = b.dataset.rmuser.split("|"); setDoc(doc(db, "config", "finance"), { [lvl]: arrayRemove(em) }, { merge: true }).catch(fail); return; }
   if (b.id === "saveSet") return saveSettings();
   if (b.id === "saveTax") return saveTax();
+  if (b.id === "tglExplore") { setDoc(doc(db, "config", "finance"), { explore: !X() }, { merge: true }).then(() => toast(X() ? "Open for exploring" : "Closed – sign-in and levels apply now")).catch(fail); return; }
   if (b.id === "addAcc") return addAcc();
   if (b.dataset.rmacc) { const accs = (cfg.accounts && cfg.accounts.length ? cfg.accounts : B.ACCOUNTS).filter(a => a.code !== b.dataset.rmacc); setDoc(doc(db, "config", "finance"), { accounts: accs }, { merge: true }).catch(fail); return; }
 });
@@ -284,8 +305,9 @@ async function submitPo(btn) {
       supplierId: d.supplierId === "other" ? "" : d.supplierId, supplier: sup, newSupplier: d.supplierId === "other",
       costCentre: d.costCentre, machine: d.machine.trim().toUpperCase(), reason: d.reason.trim(),
       lines: lines.map(l => ({ desc: l.desc.trim(), qty: Number(l.qty), price: r2(l.price) })), vatRate: vatRate(), ...t,
-      status: "Raised", files: { quote: d.file.name }, createdAt: now, history: [{ at: now, by: d.name.trim(), what: "Raised" }],
+      status: "Raised", files: { quote: d.file.name }, createdAt: now, history: [{ at: now, by: d.name.trim(), what: "Raised" + (d.reqId ? " from " + d.reqId : "") }], ...(d.reqId ? { reqNo: d.reqId } : {}),
     });
+    if (d.reqId) await Q.poRaised(d.reqId, no).catch(() => {});
     await saveFile(id, "quote", d.file, false);
     lsSet("finName", d.name.trim()); draft = newDraft();
     toast(`${no} submitted for approval.`); view = "mine"; render();
@@ -495,14 +517,16 @@ async function addSupplier() {
 }
 
 /* ---------- settings (admins) ---------- */
-const LEVELS = [["approvers", "Approvers", "Approve or reject POs"], ["finance", "Finance", "Invoices, payments, bank and supplier statements, VAT, suppliers"],
+const LEVELS = [["finance", "Finance", "Approve requisitions; invoices, payments, bank and supplier statements, VAT, suppliers"], ["buyers", "Quotations", "Get quotations for approved requisitions and raise the POs"], ["approvers", "PO approvers", "Approve or reject POs"],
   ["supervisors", "Supervisors", "Upload supplier invoices and proof of payment for their own area"], ["management", "Management", "See all reports and export them"],
   ["clockings", "Clockings", "Capture clockings only"], ["payroll", "Payroll", "Run payroll and issue payslips only"]];
 function settingsView() {
   const ppl = ([lvl, l, d]) => `<div class="lvl"><h3>${l} <small class="muted">· ${d}</small></h3>${(cfg[lvl] || []).length ? `<div class="files">${cfg[lvl].map(em => `<div class="file"><span>${esc(showName(em))}${lvl === "supervisors" ? ` · ${esc((cfg.supArea || {})[em] || "no area")}` : ""}</span><button class="ghost sm" data-rmuser="${lvl}|${esc(em)}">Remove</button></div>`).join("")}</div>` : `<p class="muted">Nobody yet.</p>`}</div>`;
   const tax = { brackets: [], rebate: "", uif: 1, uifCeiling: 17712, sdl: 1, ot: 1.5, ...(cfg.tax || {}) };
   const accs = cfg.accounts && cfg.accounts.length ? cfg.accounts : B.ACCOUNTS;
-  return `<section class="card"><h2>Levels of duty</h2>
+  return `<section class="card"><h2>Open for exploring</h2><p class="muted">While it is open, everyone with the link can see and use every part of Finance without signing in. Close it when Finance starts for real; then each person only sees their own jobs.</p>
+  <div class="row" style="justify-content:space-between"><b>${X() ? "Open to everyone now" : "Closed – sign-in and levels apply"}</b>${isAdmin() ? `<button class="${X() ? "danger" : ""}" id="tglExplore">${X() ? "Close it" : "Open it again"}</button>` : `<span class="muted">Only Muneer or Amogelang can close it</span>`}</div></section>
+  <section class="card"><h2>Levels of duty</h2>
   <p class="muted">Anyone can raise a PO and see their own POs. Admins (Muneer and Amogelang) can do everything. Every action is logged with who did it and when.</p>
   ${LEVELS.map(ppl).join("")}
   <h3>Add a person</h3><div class="form"><label>Username or email<input id="uName" autocapitalize="none" autocomplete="off"></label><label>Password (6+ characters, only for someone new)<input id="uPass" autocomplete="off"></label>
