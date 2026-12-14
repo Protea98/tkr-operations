@@ -110,3 +110,6 @@ tfoot td{border-top:2px solid var(--line)}
 @media (max-width:600px){.dslot{grid-template-columns:70px 1fr}.dslot .dup{grid-column:1/-1}}
 .dfile{align-items:center;gap:4px;padding:3px 4px 3px 10px;border:1px solid var(--line,#e2dccd);border-radius:8px;background:#faf7ef}
 .dfile .dfn{font-size:13px;font-weight:600;margin-right:4px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dacts{display:flex;gap:6px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+.dacts .dvw{min-height:36px}
+@media (max-width:600px){.dslot .dacts{grid-column:1/-1;justify-content:flex-start}}
