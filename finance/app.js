@@ -160,7 +160,7 @@ function dctView() {
   const cell = (c, d, s) => { const v = val(c, d, s); return `<td class="${s === "N" ? "nt " : "dy "}${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}"><button type="button" class="dc ${v === "✓" ? "ok" : v === "✗" ? "no" : v ? "na" : ""}" data-dct="${esc(c)}|${d}|${s}" aria-label="${esc(c)} day ${d} ${s === "D" ? "day" : "night"} shift: ${v || "not marked"}">${v}</button></td>`; };
   return `<section class="card dct"><div class="row" style="justify-content:space-between;align-items:flex-start;gap:10px">
     <div><h2 style="margin:0">Daily document control</h2><p class="muted" style="margin:4px 0 0">Each day has a Day and a Night shift box. Tap a box: ✓ received · ✗ outstanding · N/A not needed · tap again to change. Grey columns are weekends.</p></div>
-    <div class="row"><button type="button" class="ghost sm" data-dctm="-1" aria-label="Previous month">‹</button><b style="min-width:130px;text-align:center">${esc(mon)}</b><button type="button" class="ghost sm" data-dctm="1" aria-label="Next month">›</button></div></div>
+    <div class="row"><button type="button" class="primary sm" data-dctpdf="1">Print</button><button type="button" class="ghost sm" data-dctm="-1" aria-label="Previous month">‹</button><b style="min-width:130px;text-align:center">${esc(mon)}</b><button type="button" class="ghost sm" data-dctm="1" aria-label="Next month">›</button></div></div>
     <div class="dctsum"><span><b>${got}</b> of ${toDate} received up to ${shifts.length ? (past ? "month end" : "this shift") : "–"}</span>${shifts.length ? `<span class="${toDate - got ? "bad" : "good"}"><b>${toDate - got}</b> outstanding or not marked</span>` : ""}</div>
     <div class="dctwrap"><table class="dctt"><thead><tr><th class="c" rowspan="2">Code</th><th class="d" rowspan="2">Document</th>${days.map(d => `<th colspan="2" class="${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}">${d}<small>${dn(d)}</small></th>`).join("")}<th class="dd" rowspan="2">Shifts done</th></tr>
     <tr class="sh">${days.map(d => `<th class="${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}">D</th><th class="nt ${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}">N</th>`).join("")}</tr></thead>
@@ -168,9 +168,39 @@ function dctView() {
     <p class="muted" style="margin:8px 0 0">D = day shift (06:00–18:00) · N = night shift (18:00–06:00)</p></section>`;
 }
 async function dctClick(b) {
+  if (b.dataset.dctpdf) return dctPdf();
   if (b.dataset.dctm) { const [y, m] = dctYm.split("-").map(Number), d = new Date(y, m - 1 + Number(b.dataset.dctm), 1); dctYm = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; render(); return; }
   const k = b.dataset.dct, [kc, kd, ks] = k.split("|"), v = DCT_NEXT[dct[k] || (ks === "D" ? dct[kc + "|" + kd] : "") || ""]; dct = { ...dct, [k]: v }; if (!v) delete dct[k]; render();
   try { await setDoc(doc(db, "fin", "dct-" + dctYm), { kind: "dct", ym: dctYm, cells: { [k]: v || "" }, at: Date.now(), by: myName() || "Office" }, { merge: true }); } catch (x) { fail(x); }
+}
+/* the tracker as a TKR-branded A3 landscape PDF, one page, ready to print */
+async function dctPdf() {
+  try { await loadLib("../lib/jspdf.umd.min.js"); await loadLib("../lib/jspdf.plugin.autotable.min.js"); } catch { toast("Open Finance once with signal, then try again."); return; }
+  const [y, m] = dctYm.split("-").map(Number), n = new Date(y, m, 0).getDate(), days = Array.from({ length: n }, (_, i) => i + 1);
+  const mon = new Date(y, m - 1, 1).toLocaleDateString("en-ZA", { month: "long", year: "numeric" }), wk = d => [0, 6].includes(new Date(y, m - 1, d).getDay());
+  const val = (c, d, s) => dct[c + "|" + d + "|" + s] || (s === "D" ? dct[c + "|" + d] : "") || "";
+  const { jsPDF } = window.jspdf, P = new jsPDF({ unit: "mm", format: "a3", orientation: "landscape" }), W = 420, M = 10, GOLD = [212, 161, 42], BLACK = [17, 17, 17];
+  let logo = null; try { const bl = await (await fetch("../icons/icon-192.png")).blob(); logo = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(bl); }); } catch {}
+  P.setFillColor(...BLACK); P.rect(0, 0, W, 24, "F"); P.setFillColor(...GOLD); P.rect(0, 24, W, 1.4, "F"); if (logo) P.addImage(logo, "PNG", M, 3, 18, 18);
+  P.setTextColor(255, 255, 255); P.setFont("helvetica", "bold"); P.setFontSize(16); P.text("TKR OPERATIONS", M + 23, 12);
+  P.setTextColor(...GOLD); P.setFontSize(10); P.text("DAILY DOCUMENT CONTROL TRACKER – " + mon.toUpperCase(), M + 23, 18.5);
+  P.setFontSize(9); P.text("Printed " + new Date().toLocaleString("en-ZA", { dateStyle: "short", timeStyle: "short" }), W - M, 14, { align: "right" });
+  const sym = v => v === "✓" ? "Y" : v === "✗" ? "X" : v;   // the PDF font has no tick: Y = received, X = outstanding
+  const head = [[{ content: "Code", rowSpan: 2 }, { content: "Document", rowSpan: 2 }, ...days.map(d => ({ content: d + "\n" + new Date(y, m - 1, d).toLocaleDateString("en-ZA", { weekday: "short" }).slice(0, 3), colSpan: 2 })), { content: "Shifts done", rowSpan: 2 }],
+    days.flatMap(() => ["D", "N"])];
+  const body = []; DCT.forEach(([g, L]) => { body.push([{ content: g.toUpperCase(), colSpan: n * 2 + 3, styles: { fillColor: GOLD, textColor: [20, 16, 6], fontStyle: "bold", halign: "left", minCellHeight: 6 } }]);
+    L.forEach(([c, t]) => body.push([c, t, ...days.flatMap(d => ["D", "N"].map(s => sym(val(c, d, s)))), String(days.reduce((k, d) => k + ["D", "N"].filter(s => val(c, d, s) === "✓").length, 0))])); });
+  P.autoTable({ startY: 30, margin: { left: M, right: M }, theme: "grid", head, body, styles: { fontSize: 8, cellPadding: 0.8, minCellHeight: 11, halign: "center", valign: "middle", lineColor: [200, 192, 172], lineWidth: 0.15 },
+    headStyles: { fillColor: BLACK, textColor: GOLD, fontSize: 7, minCellHeight: 6 }, columnStyles: { 0: { cellWidth: 15, halign: "left", fontStyle: "bold" }, 1: { cellWidth: 44, halign: "left" }, [n * 2 + 2]: { cellWidth: 13, fontStyle: "bold" } },
+    didParseCell: h => { if (h.section !== "body" || h.column.index < 2 || h.column.index > n * 2 + 1) return; const d = Math.floor((h.column.index - 2) / 2) + 1, v = h.cell.raw;
+      if (v === "Y") { h.cell.styles.fillColor = [217, 240, 226]; h.cell.styles.textColor = [30, 125, 79]; h.cell.styles.fontStyle = "bold"; }
+      else if (v === "X") { h.cell.styles.fillColor = [248, 215, 211]; h.cell.styles.textColor = [176, 58, 46]; h.cell.styles.fontStyle = "bold"; }
+      else if (v === "N/A") { h.cell.styles.fillColor = [230, 227, 220]; h.cell.styles.fontSize = 5; }
+      else if (wk(d)) h.cell.styles.fillColor = [239, 236, 228]; } });
+  let yy = P.lastAutoTable.finalY + 6; P.setTextColor(...BLACK); P.setFont("helvetica", "normal"); P.setFontSize(9);
+  P.text("Key:  Y = received / done     X = outstanding     N/A = not applicable     D = day shift (06:00–18:00)     N = night shift (18:00–06:00)     Grey columns are weekends.", M, yy);
+  yy += 14; P.setFont("helvetica", "bold"); [["Prepared by", M], ["Approved by", W / 2 + 5]].forEach(([l, x]) => { P.text(l + ":", x, yy); P.setDrawColor(...BLACK); P.line(x + 24, yy, x + 95, yy); P.text("Signature / date:", x + 100, yy); P.line(x + 130, yy, x + 190, yy); });
+  P.save(`TKR_Daily_Document_Control_${dctYm}.pdf`);
 }
 let workOpen = false;
 function homeView() {
@@ -312,7 +342,7 @@ $("main").addEventListener("click", async e => {
   const rq = e.target.closest("[data-rq]"); if (rq) { Q.click(rq); return; }
   const bk = e.target.closest("[data-b]"); if (bk) { if (!e.target.closest("select,input,a") || bk.tagName === "BUTTON") B.click(bk); return; }
   const tile = e.target.closest(".tile[data-v], .wl[data-v]"); if (tile) { go(tile.dataset.v); return; }
-  const dc = e.target.closest("[data-dct], [data-dctm]"); if (dc) { dctClick(dc); return; }
+  const dc = e.target.closest("[data-dct], [data-dctm], [data-dctpdf]"); if (dc) { dctClick(dc); return; }
   if (e.target.closest("[data-work]")) { workOpen = !workOpen; render(); return; }
   const b = e.target.closest("button,[data-open]"); if (!b) return;
   if (b.id === "addLine") { draft.lines.push({ desc: "", qty: 1, price: "" }); render(); return; }
