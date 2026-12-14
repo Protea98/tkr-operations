@@ -383,7 +383,7 @@ function dashTop(ALL, shT, dayT) {
         ${down.length ? `<table class="dtab"><thead><tr><th>Machine</th><th>What</th><th>Since</th><th>Down for</th><th>Reason</th></tr></thead><tbody>${down.map(x => `<tr><td><b>${esc(x.m)}</b></td><td><span class="dtag ${x.st}">${TYPES[x.st]}</span></td><td>${when(x.k)}</td><td class="num">${x.k ? long((now - x.k) / 36e5) : "–"}</td><td class="why">${esc(x.why)}</td></tr>`).join("")}</tbody></table>` : '<p class="muted">Every machine is working.</p>'}
         <p class="muted" style="margin:8px 0 0">Longest down at the top.</p></div>
       <div class="dcard"><h3>Availability per group</h3><p class="muted" style="margin:-4px 0 10px">Top bar this shift, bottom bar this month. Green 85% and up · amber 60–84% · red under 60%.</p>
-        ${F.map(([g, L]) => { const w = L.filter(m => ["OP", "?"].includes(stateNow(m))).length; return `<div class="dgrp"><div class="dgh"><b>${esc(g)}</b><span>${w} of ${L.length} working</span></div>${bar(pc(fleetSum(L, m => shiftSum(m, ...(() => { const c = shiftNow(); return [c.d, c.sh]; })()))), "Shift")}${bar(pc(fleetSum(L, m => mtdSum(m))), "Month")}</div>`; }).join("")}</div>
+        ${F.map(([g, L]) => { const w = L.filter(m => ["OP", "?"].includes(stateNow(m))).length; return `<div class="kgrp"><div class="kgh"><b>${esc(g)}</b><span>${w} of ${L.length} working</span></div>${bar(pc(fleetSum(L, m => shiftSum(m, ...(() => { const c = shiftNow(); return [c.d, c.sh]; })()))), "Shift")}${bar(pc(fleetSum(L, m => mtdSum(m))), "Month")}</div>`; }).join("")}</div>
     </div></section>`;
 }
 function nowView() {
