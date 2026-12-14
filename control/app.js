@@ -1353,12 +1353,27 @@ async function now14() { const KEY = "seed_day_so_far_2026-12-14"; if (recs.some
       if (n || N[mc]) await put({ ...rec, deleted: false, cells, ...(N[mc] ? { notes: { ...(rec.notes || {}), Day: N[mc] } } : {}) }, null, AD); }
     await put({ id: KEY, kind: "seed", ym: "setup", at: Date.now(), date: today() }, "14/12 day shift so far set from the chats", AD);
     undo = keep; await metaSet("undo", undo).catch(() => {}); bump(); render(); } finally { seeding = false; } }
+/* the old shift-change close (still running on PCs with an old version open) ended these at 09/12 06:00. The chats keep TKR020, TKR021 and TKR023 down
+   (every bus update since), TKR024 is not mentioned again so it stays down, TKR09 is operational from the 10/12 07:02 update. Put right whenever it shows up again. */
+async function fixClose14() { if (!sync.fullAt || seeding) return;
+  const OPEN = ["TKR020", "TKR021", "TKR023", "TKR024"], bad = evs().filter(e => !e.deleted && e.endBy === "Shift change" && e.end === "2026-12-09T06:00" && [...OPEN, "TKR09"].includes(e.machine));
+  if (!bad.length) return; seeding = true;
+  try { const keep = undo.slice(), AD = "Admin", now = Date.now(), touched = new Set();
+    for (const e of bad) { touched.add(e.machine);
+      if (e.machine === "TKR09") await put({ ...e, end: "2026-12-10T07:02", endBy: AD, action: "Operational in the bus update 10/12 07:02" }, null, AD);
+      else await put({ ...e, end: "", endBy: "" }, null, AD); }
+    bump();
+    for (const mc of touched) for (let t = toMs("2026-12-09T00:00"); t < now; t += 864e5) { const d = isoOf(t).slice(0, 10), id = `hr_${d}_${mc}`, rec = recs.find(r => r.id === id) || { id, kind: "hr", ym: d.slice(0, 7), date: d, machine: mc, cells: {} }, cells = { ...(rec.cells || {}) }; let n = 0;
+      for (let h = 6; h < 30; h++) { const a = hStart(d, h); if (a > now) continue; let ty = "OP"; for (const e of downEvs(mc)) if (Math.min(a + 36e5, evEnd(e)) - Math.max(a, toMs(e.start)) >= 30 * 6e4) { ty = e.type; break; } if (cells[h] !== ty) { cells[h] = ty; n++; } }
+      if (n) await put({ ...rec, deleted: false, cells }, null, AD); }
+    await put({ id: "seed_fixclose_" + Date.now(), kind: "seed", ym: "setup", at: Date.now(), date: today() }, `Buses put back as the support fleet chat has them: ${[...touched].join(", ")} (closed at 09/12 06:00 by an old version)`, AD);
+    undo = keep; await metaSet("undo", undo).catch(() => {}); bump(); render(); } finally { seeding = false; } }
 async function chats14() { const W = e => console.warn(e);
   if (!recs.some(r => r.id === "seed_add_tkrh022_2026-12-10")) return;
   await bus14().catch(W);
   if (!recs.some(r => r.id === "seed_bus_chat_2026-12-14")) return;
   for (const S of [SH_09D, SH_09N, SH_10D, SH_10N, SH_11D, SH_11N, SH_12D, SH_12N, SH_13D, SH_13N]) await seedShiftFrom(S).catch(W);
-  await now14().catch(W); }
+  await now14().catch(W); await fixClose14().catch(W); }
 const PACK_06DEC = { pages: 16, key: "import_pack_2026-12-05_06", dir: "pack06", label: "job cards 05/12 day, 06/12 day and night", list: [
   [[1, 2], "TKRH020", "2026-12-05", "Day", "Job card", "07:24", "07:48", "Daily service – greased machine and hammer, checked bolts, engine oil, hydraulic oil and coolant", "PM", "", "match"],
   [[3, 4], "TKRH011", "2026-12-05", "Day", "Job card", "08:10", "08:34", "Daily service – greased machine, tightened loose bolts, loose cylinder pin fixed", "PM", "", "match"],
