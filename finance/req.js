@@ -53,7 +53,7 @@ function form() {
     <td class="p"><input data-rl="${i}" data-k="fleet" value="${E(l.fleet)}" maxlength="20" placeholder="e.g. TKRH020"></td><td><button type="button" class="ghost sm" data-rq="del" data-i="${i}" ${d.lines.length < 2 ? "disabled" : ""} aria-label="Remove line">✕</button></td></tr>`).join("")}
   </tbody></table></div>
   <h3>Supporting documents</h3>
-  <div class="form"><label class="full">Attach supporting docs or motivation letter<input id="rqFiles" type="file" accept="image/*,application/pdf" multiple></label></div>
+  <div class="form"><label class="full">Attach supporting docs or motivation letter (needed to send)<input id="rqFiles" type="file" accept="image/*,application/pdf" multiple></label></div>
   ${d.files.length ? `<div class="files">${d.files.map((f, i) => `<div class="file"><span>${E(f.name)}</span><button type="button" class="ghost sm" data-rq="fdel" data-i="${i}" aria-label="Remove">✕</button></div>`).join("")}</div>` : ""}
   <div class="row" style="justify-content:space-between;margin-top:10px"><button type="button" data-rq="add">Add a line</button><div class="row"><button type="button" class="ghost" data-rq="clear">Clear</button><button type="button" class="primary" data-rq="send">Send request</button></div></div></section>`;
 }
@@ -117,6 +117,7 @@ export async function click(b) {
       const mgrName = d.mgr ? C.h.showName(d.mgr) : d.mgrName.trim();
       const miss = [!d.name.trim() && "your name", !d.cc && "what it is for", !mgrName && "your manager", !lines.length && "at least one item with a quantity"].filter(Boolean);
       if (miss.length) { C.h.toast("Fill in " + miss.join(", ") + "."); return; }
+      if (!d.files.length) { C.h.toast("Attach supporting docs or a motivation letter before you send."); return; }
       b.disabled = true; const seq = await nextNo(), no = "REQ-" + String(seq).padStart(4, "0"), now = Date.now(), docs = [];
       for (const [i, f] of d.files.entries()) { const id = `r-${no}-${now}-${i}`;
         await setDoc(doc(C.db, "finFiles", id), { name: f.name, type: f.type, data: f.data, uid: C.user().uid, owner: "req", mgr: d.mgr || "", at: now }); docs.push({ name: f.name, file: id }); }
