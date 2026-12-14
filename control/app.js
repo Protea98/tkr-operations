@@ -1342,14 +1342,14 @@ async function bus14() { const KEY = "seed_bus_chat_2026-12-14"; if (recs.some(r
     await put({ id: KEY, kind: "seed", ym: "setup", at: Date.now(), date: today() }, "Support fleet 09/12 to 14/12 from the chat: TKR06 brake failure from 09/12 08:57, TKR09 operational 10/12 07:02, TKR027 rear diff 10/12 11:35 to 12/12 11:06", AD);
     undo = keep; await metaSet("undo", undo).catch(() => {}); bump(); } finally { seeding = false; } }
 /* 14/12 day shift so far: TKRH015 hammer seized (from 04:43), TKRH017 standby in the pit, TKRH019 no VDS control, TKRH011 failed to tag for diesel 08:45 */
-async function now14() { const KEY = "seed_day_so_far_2026-12-14"; if (recs.some(r => r.id === KEY) || !recs.some(r => r.id === SH_13N.key) || !sync.fullAt || seeding) return; seeding = true;
+async function now14() { const KEY = "seed_day_so_far_2026-12-14_v2"; if (recs.some(r => r.id === KEY) || !recs.some(r => r.id === SH_13N.key) || !sync.fullAt || seeding) return; seeding = true;
   try { const keep = undo.slice(), AD = "Admin", d = "2026-12-14", now = Date.now();
-    await put({ id: "ev_now14_TKRH017", kind: "ev", ym: "2026-12", machine: "TKRH017", group: groupOf("TKRH017"), type: "NU", start: "2026-12-14T06:00", end: "", reason: "Standby in the pit – to be trammed to Rompad on day shift" }, null, AD);
-    await put({ id: "ev_now14_TKRH011", kind: "ev", ym: "2026-12", machine: "TKRH011", group: groupOf("TKRH011"), type: "SB", start: "2026-12-14T08:45", end: "", reason: "Failed to tag for diesel" }, null, AD);
+    if (!evsOf("TKRH017").some(e => e.id === "ev_now14_TKRH017" && !e.deleted)) await put({ id: "ev_now14_TKRH017", kind: "ev", ym: "2026-12", machine: "TKRH017", group: groupOf("TKRH017"), type: "NU", start: "2026-12-14T06:00", end: "", reason: "Standby in the pit – to be trammed to Rompad on day shift" }, null, AD);
+    if (!evsOf("TKRH011").some(e => e.id === "ev_now14_TKRH011" && !e.deleted)) await put({ id: "ev_now14_TKRH011", kind: "ev", ym: "2026-12", machine: "TKRH011", group: groupOf("TKRH011"), type: "SB", start: "2026-12-14T08:45", end: "", reason: "Failed to tag for diesel" }, null, AD);
     bump();
     const N = { TKRH011: "Voyager grizzly. Failed to tag for diesel 08:45", TKRH015: "Hammer seized (from 04:43), mechanic to do fault finding", TKRH017: "Standby in the pit, to be trammed to Rompad", TKRH019: "VDS dislodged, ERT TBC", TKRH020: "Pit", TKRH021: "Genesis grizzly", TKRH022: "Genesis stockpile" };
     for (const mc of fleet(d).flatMap(([, L]) => L)) { const id = `hr_${d}_${mc}`, rec = recs.find(r => r.id === id) || { id, kind: "hr", ym: d.slice(0, 7), date: d, machine: mc, cells: {} }, cells = { ...(rec.cells || {}) }; let n = 0;
-      for (let h = 6; h < 18; h++) { const a = hStart(d, h); if (a > now) continue; let t = "OP"; for (const e of downEvs(mc)) if (Math.min(a + 36e5, evEnd(e)) - Math.max(a, toMs(e.start)) >= 30 * 6e4) { t = e.type; break; } if (cells[h] !== t) { cells[h] = t; n++; } }
+      for (let h = 6; h < 18; h++) { const a = hStart(d, h); if (a > now) continue; let t = "OP"; for (const e of evsOf(mc).filter(e => !e.deleted)) if (Math.min(a + 36e5, evEnd(e)) - Math.max(a, toMs(e.start)) >= 30 * 6e4) { t = e.type; break; } if (cells[h] !== t) { cells[h] = t; n++; } }
       if (n || N[mc]) await put({ ...rec, deleted: false, cells, ...(N[mc] ? { notes: { ...(rec.notes || {}), Day: N[mc] } } : {}) }, null, AD); }
     await put({ id: KEY, kind: "seed", ym: "setup", at: Date.now(), date: today() }, "14/12 day shift so far set from the chats", AD);
     undo = keep; await metaSet("undo", undo).catch(() => {}); bump(); render(); } finally { seeding = false; } }
