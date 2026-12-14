@@ -49,7 +49,7 @@ function splitDelays(text) {
 const hm = h => { if (h == null) return ""; const t = Math.round(h * 60); return Math.floor(t / 60) + " h " + String(t % 60).padStart(2, "0"); };
 
 export function makeDrill(ctx) {
-  const { db, fs, $, esc, fmt, num, r1, M1, ymd, parse, addDays, toast, fail, loadLib, RIGS, isAdmin, getMetres, getEmail, render, evidencePdf } = ctx;
+  const { db, fs, $, esc, fmt, num, r1, M1, ymd, parse, addDays, toast, fail, loadLib, RIGS, isAdmin, realAdmin, getMetres, getEmail, render, evidencePdf } = ctx;
   const { collection, doc, setDoc, deleteDoc, getDoc, getDocs, query, where } = fs;
   const today = () => ymd(new Date());
   const dow = s => parse(s).toLocaleDateString("en-ZA", { weekday: "short" });
@@ -100,7 +100,7 @@ export function makeDrill(ctx) {
     return list;
   }
   async function reindexOld() {            // days filed before the documents list existed: read once and list their files
-    if (reindexing || !isAdmin() || !navigator.onLine) return; reindexing = true;
+    if (reindexing || !realAdmin() || !navigator.onLine) return; reindexing = true;
     try { for (const d of Object.keys(idx).filter(d => !idx[d].items).sort().reverse()) await indexDay(d); render(); } catch (e) { console.warn(e); } finally { reindexing = false; }
   }
   const docsIn = (from, to) => Object.keys(idx || {}).filter(d => d >= from && d <= to).sort().flatMap(d => (idx[d].items || []).map(x => ({ ...x, date: d })));

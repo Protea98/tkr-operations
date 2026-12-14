@@ -94,10 +94,12 @@ service cloud.firestore {
     match /ctrl/{id} { allow read: if signedIn(); allow create, update: if signedIn() && request.resource.data.get('v', 0) >= 206; allow delete: if signedIn(); }   // the control room PCs sign in by themselves (no email); controllers use their name and PIN in the page
 
     // GET Forecast: anyone who opens it can see the dashboard; admins change it
-    match /fcMetres/{id}   { allow read: if signedIn(); allow write: if isAdmin(); }
-    match /fcIssues/{id}   { allow read: if signedIn(); allow write: if isAdmin(); }
-    match /fcCounts/{id}   { allow read: if signedIn(); allow write: if isAdmin(); }
-    match /fcSettings/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
+    // open for now: anyone signed in (no login needed) can change GET until an admin closes it (fcSettings/access open == false)
+    function fcOpen() { return signedIn() && (!exists(/databases/$(database)/documents/fcSettings/access) || get(/databases/$(database)/documents/fcSettings/access).data.get('open', true) == true); }
+    match /fcMetres/{id}   { allow read: if signedIn(); allow write: if isAdmin() || fcOpen(); }
+    match /fcIssues/{id}   { allow read: if signedIn(); allow write: if isAdmin() || fcOpen(); }
+    match /fcCounts/{id}   { allow read: if signedIn(); allow write: if isAdmin() || fcOpen(); }
+    match /fcSettings/{id} { allow read: if signedIn(); allow write: if isAdmin() || (id != 'access' && fcOpen()); }
     // GET Forecast members: register with a name and PIN, an admin approves, then they sign in and stay signed in
     match /fcMembers/{id} {
       allow read: if signedIn();

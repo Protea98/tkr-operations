@@ -63,14 +63,17 @@ const allIssues = () => issues.concat(fromStores());
 const allCounts = () => counts.concat(stCounts.filter(x => x.getKey).map(x => ({ id: x.id, date: x.date, item: x.getKey, count: num(x.count), received: 0, by: x.byName || "", src: "stores" })),
   stMoves.filter(x => x.getKey && x.kind === "receive").map(x => ({ id: x.id, date: x.date, item: x.getKey, count: "", received: num(x.qty), by: (x.from ? x.from + " · " : "") + (x.byName || ""), src: "stores" })));
 let reportDate = ymd(new Date()), tab = "dash", subs = [], impStatus = "", metStatus = "";
-const isAdmin = () => ADMINS.includes(email);
+const realAdmin = () => ADMINS.includes(email);
+/* GET is open for now: anyone who opens it can use every tab, Settings included, with no login. Muneer or Amogelang can close it again in Settings. */
+let fcOpen = true;
+const isAdmin = () => realAdmin() || fcOpen;
 const isManager = () => isAdmin() || (email && managers.includes(email));
 let member = null, fcMembers = [], dataOn = false;
 const isPublic = () => !isManager() && !member;   // anyone can see the dashboard; members and managers can also download
 const app = $("app");
 
 const drill = makeDrill({ db, fs: { collection, doc, setDoc, deleteDoc, getDoc, getDocs, query, where }, $, esc, fmt, num, r1, M1, ymd, parse, addDays, toast, fail, loadLib, RIGS,
-  isAdmin: () => isAdmin(), getMetres: () => metres, getEmail: () => email, render: () => render(), evidencePdf: d => evidencePdf(d) });
+  isAdmin: () => isAdmin(), realAdmin: () => realAdmin(), getMetres: () => metres, getEmail: () => email, render: () => render(), evidencePdf: d => evidencePdf(d) });
 
 /* ---------- sign in ----------
    Anyone can open the dashboard. Members register with a name and PIN, an admin approves them,
@@ -92,15 +95,16 @@ function startApp() {
   if (wantTab && isAdmin()) { tab = wantTab; wantTab = ""; }
   $("gate").hidden = true; app.hidden = false; document.body.classList.toggle("pub", isPublic());
   $("signBtn").hidden = false; $("signBtn").textContent = isPublic() && !(user && !user.isAnonymous) ? "Sign in" : "Sign out";
-  $("who").textContent = isAdmin() ? showName(email) + " · admin" : isManager() ? showName(email) + " · manager" : member ? member.name + " · member" : "Viewing";
+  $("who").textContent = realAdmin() ? showName(email) + " · admin" : fcOpen ? "Open – no login needed" : isManager() ? showName(email) + " · manager" : member ? member.name + " · member" : "Viewing";
   if (!dataOn) { dataOn = true;
     const live = (name, set) => subs.push(onSnapshot(collection(db, name), s => { set(s.docs.map(d => ({ id: d.id, ...d.data() }))); render(); }, e => netNote("Couldn't load. Check the signal.")));
-    live("fcMetres", v => { rawMetres = v; metres = withOct2026(v); if (isAdmin()) setTimeout(async () => { await seedOctober(); await seedLate(); await seedSite5200(); await seedOct26(); await seedEvidenceMetres(); await seedOct31(); await seedRegister(); await seedNov(); await autoEvidence(); }, 1500); }); live("fcIssues", v => issues = v); live("fcCounts", v => counts = v);
+    live("fcMetres", v => { rawMetres = v; metres = withOct2026(v); if (realAdmin()) setTimeout(async () => { await seedOctober(); await seedLate(); await seedSite5200(); await seedOct26(); await seedEvidenceMetres(); await seedOct31(); await seedRegister(); await seedNov(); await autoEvidence(); }, 1500); }); live("fcIssues", v => issues = v); live("fcCounts", v => counts = v);
     const liveQ = (name, set) => subs.push(onSnapshot(query(collection(db, name), where("store", "==", "drill")), s => { set(s.docs.map(d => ({ id: d.id, ...d.data() }))); render(); }, e => console.warn(e)));
     liveQ("stMoves", v => stMoves = v); liveQ("stCounts", v => stCounts = v);
     subs.push(onSnapshot(doc(db, "stConfig", "items"), s => { stPrice = {}; (s.exists() ? s.data().list || [] : []).forEach(i => { if (i.getKey && num(i.price) > 0) stPrice[i.getKey] = num(i.price); }); settings = mergeSettings(rawSettings); render(); }, () => {}));
     subs.push(onSnapshot(doc(db, "fcSettings", "main"), s => { rawSettings = s.exists() ? s.data() : {}; settings = mergeSettings(rawSettings); render(); }, () => {}));
-    if (isAdmin()) { let seen = null; subs.push(onSnapshot(collection(db, "fcMembers"), s => { fcMembers = s.docs.map(d => ({ id: d.id, ...d.data() }));
+    subs.push(onSnapshot(doc(db, "fcSettings", "access"), s => { fcOpen = !(s.exists() && s.data().open === false); startApp(); }, () => {}));
+    if (realAdmin()) { let seen = null; subs.push(onSnapshot(collection(db, "fcMembers"), s => { fcMembers = s.docs.map(d => ({ id: d.id, ...d.data() }));
       const p = fcMembers.filter(m => m.status === "pending").length; if (seen !== null && p > seen) toast(`${p} member${p === 1 ? "" : "s"} waiting for you to approve.`); seen = p; render(); }, () => {})); }
   }
   render();
@@ -133,7 +137,7 @@ async function decideMember(id, status) {
   try { await setDoc(doc(db, "fcMembers", id), { status, decidedBy: email, decidedAt: Date.now() }, { merge: true });
     if (status !== "approved") { const ss = await getDocs(query(collection(db, "fcMemberSess"), where("member", "==", id))); for (const d of ss.docs) await deleteDoc(d.ref); }
     toast(status === "approved" ? "Approved. They can sign in now." : status === "removed" ? "Removed. They are signed out." : "Declined."); } catch (e) { fail(e); } }
-function membersCard() { if (!isAdmin()) return ""; const P = fcMembers.filter(m => m.status === "pending"), A = fcMembers.filter(m => m.status === "approved").sort((a, b) => a.name.localeCompare(b.name));
+function membersCard() { if (!realAdmin()) return ""; const P = fcMembers.filter(m => m.status === "pending"), A = fcMembers.filter(m => m.status === "approved").sort((a, b) => a.name.localeCompare(b.name));
   if (!P.length && !A.length) return "";
   return `<section class="card" style="${P.length ? "border:2px solid var(--gold,#d4a12a)" : ""}"><h2>Members${P.length ? ` · <span style="color:var(--gold,#d4a12a)">${P.length} waiting</span>` : ""}</h2>
     ${P.map(m => `<div class="row" style="align-items:center;gap:8px;margin:6px 0"><b style="flex:1 1 200px">${esc(m.name)}</b><span class="muted">registered ${fmt(ymd(new Date(m.createdAt)))}</span><button class="primary" data-mem="${esc(m.id)}|approved">Approve</button><button data-mem="${esc(m.id)}|declined">Decline</button></div>`).join("")}
@@ -245,7 +249,7 @@ function render() {
   if (tab === "bd") body = drill.bdView();
   if (tab === "issues") body = issuesView();
   if (tab === "stock") body = stockView(c);
-  if (tab === "settings") body = settingsView() + drill.spCard();
+  if (tab === "settings") body = (realAdmin() ? `<section class="card"><h2>Login for GET</h2><p class="muted">${fcOpen ? "GET is open: anyone with the link can use every tab, Settings included, without signing in." : "GET is closed: only admins can change it."}</p><button type="button" data-fcopen="${fcOpen ? "close" : "open"}">${fcOpen ? "Close it – admins only" : "Open it – no login needed"}</button></section>` : "") + settingsView() + drill.spCard();
   if (tab === "import") body = importView();
   app.innerHTML = head + body;
   metresFrame(tab === "metres");
@@ -365,7 +369,7 @@ async function importEvidence(file) {
 }
 let evAuto = false;
 async function autoEvidence() {
-  if (evAuto || !isAdmin() || !navigator.onLine) return; evAuto = true;
+  if (evAuto || !realAdmin() || !navigator.onLine) return; evAuto = true;
   try {
     const kd = doc(db, "fcSettings", "evkey-2026-10");
     if (EV_HASH) await setDoc(kd, { k: EV_HASH, by: email, at: Date.now() });
@@ -446,6 +450,7 @@ function importView() {
 app.addEventListener("click", async e => {
   const b = e.target.closest("button"); if (!b) return;
   if (metresChartClick(b)) { render(); return; }
+  if (b.dataset.fcopen) { try { await setDoc(doc(db, "fcSettings", "access"), { open: b.dataset.fcopen === "open", by: email, at: Date.now() }); toast(b.dataset.fcopen === "open" ? "GET is open – no login needed" : "GET is closed – admins only"); } catch (x) { fail(x); } return; }
   if (b.dataset.tab) { const k = b.dataset.tab; if (k !== "dash" && !isAdmin()) { wantTab = k; showGate(`Sign in as admin to open ${tabs.find(x => x[0] === k)?.[1] || "this tab"}.`); const d = $("signForm")?.closest("details"); if (d) d.open = true; $("sEmail")?.focus(); return; } tab = k; render(); return; }
   if (b.dataset.mem) { const [id, st] = b.dataset.mem.split("|"); if (st !== "approved" && !confirm(st === "removed" ? "Remove this member? They will be signed out." : "Decline this registration?")) return; b.disabled = true; await decideMember(id, st); return; }
   if (await drill.onClick(e)) return;
@@ -545,7 +550,7 @@ const OCT_EVIDENCE = [["01", 108.6, 134.5], ["02", 170.0, 80.4], ["03", 46.2, 11
   .map(([d, a, b]) => ({ date: "2026-10-" + d, rigs: { "TDR 013": a, "TDR 015": b, "TDR 014": 0 }, mtd: null }));
 let seedingEv = false;
 async function seedEvidenceMetres() {
-  if (seedingEv || !isAdmin() || !navigator.onLine) return; seedingEv = true;
+  if (seedingEv || !realAdmin() || !navigator.onLine) return; seedingEv = true;
   try {
     // October has no metres outside the evidence: remove any site figure not split by rig (for example the old 278.5 m that made 5 200 m)
     for (const x of metres.filter(x => String(x.date || "").startsWith("2026-10") && (x.rig === "Not allocated" || x.id === "adj-2026-10-25-NA"))) await deleteDoc(doc(db, "fcMetres", x.id));
@@ -561,7 +566,7 @@ const OCT_31 = [["2026-10-31", "Day", "TDR 013", 0, "0323", "", "Drifter out for
   ["2026-10-31", "Night", "TDR 013", 0, "0323", "", "Drifter out for service"], ["2026-10-31", "Night", "TDR 015", 72.1, "0323", "", "As per the shift register"]];
 let seeding31 = false;
 async function seedOct31() {
-  if (seeding31 || !isAdmin() || !navigator.onLine) return; seeding31 = true;
+  if (seeding31 || !realAdmin() || !navigator.onLine) return; seeding31 = true;
   try {
     const flag = doc(db, "fcSettings", "seed-2026-10-31-metres"); if ((await getDoc(flag)).exists()) return;
     const now = Date.now(); let n = 0;
@@ -640,7 +645,7 @@ const OCT_REGISTER = [
    What was different is kept in fcSettings/check-2026-11-reports and shown on the dashboard. */
 let seedingNov = false, novCheck = null;
 async function seedNov() {
-  if (seedingNov || !isAdmin() || !navigator.onLine) return; seedingNov = true;
+  if (seedingNov || !realAdmin() || !navigator.onLine) return; seedingNov = true;
   try {
     const flag = doc(db, "fcSettings", "check-2026-11-reports-v1"), f = await getDoc(flag); if (f.exists()) { novCheck = f.data(); render(); return; }
     const now = Date.now(), diffs = [], keys = new Set(); let n = 0;
@@ -666,7 +671,7 @@ const pad2 = n => String(n).padStart(2, "0"), fmtD = s => s.split("-").reverse()
 const novNote = () => !novCheck || Date.now() - novCheck.done > 14 * 864e5 ? "" : `<div class="notice ${novCheck.diffs.length ? "warn" : ""}" style="margin-bottom:14px"><b class="t">November checked against the Soosans drilling shift reports (to ${esc(novCheck.through)})</b>${novCheck.diffs.length ? `${novCheck.diffs.length} line${novCheck.diffs.length === 1 ? " was" : "s were"} different and ${novCheck.diffs.length === 1 ? "has" : "have"} been set to the reports:<ul style="margin:6px 0 0;padding-left:18px">${novCheck.diffs.map(d => `<li>${esc(d)}</li>`).join("")}</ul>` : "Every line in the app matched the reports."} Shift reports to date: <b>205.4 m</b>, all TDR 015.</div>`;
 let seedingReg = false;
 async function seedRegister() {
-  if (seedingReg || !isAdmin() || !navigator.onLine) return; seedingReg = true;
+  if (seedingReg || !realAdmin() || !navigator.onLine) return; seedingReg = true;
   try {
     const flag = doc(db, "fcSettings", "seed-2026-10-register-v2");
     const want = Math.round(OCT_REGISTER.reduce((n, x) => n + x[3] + x[5], 0) * 10), oct = rawMetres.filter(x => String(x.date || "").startsWith("2026-10"));
@@ -687,7 +692,7 @@ async function seedRegister() {
 }
 let seeding = false;
 async function seedOctober() {
-  if (seeding || !isAdmin() || !navigator.onLine) return; seeding = true;
+  if (seeding || !realAdmin() || !navigator.onLine) return; seeding = true;
   try {
     const flag = doc(db, "fcSettings", "seed-2026-10-metres"); const f = await getDoc(flag);
     if (f.exists()) return;
@@ -705,7 +710,7 @@ let seedingLate = false;
 /* Metres only as per the shift reports and the October metres summary: the 5 200 m site figure (278.5 m unassigned on 25/10) is taken out again. */
 let seedingSite = false;
 async function seedSite5200() {
-  if (seedingSite || !isAdmin() || !navigator.onLine) return; seedingSite = true;
+  if (seedingSite || !realAdmin() || !navigator.onLine) return; seedingSite = true;
   try {
     const flag = doc(db, "fcSettings", "adj-2026-10-25-5200-removed"); if ((await getDoc(flag)).exists()) return;
     await deleteDoc(doc(db, "fcMetres", "adj-2026-10-25-NA")).catch(() => {});
@@ -715,7 +720,7 @@ async function seedSite5200() {
   } catch (e) { console.warn(e); } finally { seedingSite = false; }
 }
 async function seedLate() {
-  if (seedingLate || !isAdmin() || !navigator.onLine) return; seedingLate = true;
+  if (seedingLate || !realAdmin() || !navigator.onLine) return; seedingLate = true;
   try {
     const flag = doc(db, "fcSettings", "seed-2026-10-24-25-metres"); if ((await getDoc(flag)).exists()) return;
     if (!(await getDoc(doc(db, "fcSettings", "seed-2026-10-metres"))).exists()) return;
@@ -751,7 +756,7 @@ const OCT_26_30 = [
   ["2026-10-30", "Night", "TDR 015", 10.3, "0323", "Yvonne", "Tally sheet 000809 · waiting for block access 5 h 30 · engine cut off 3 h · shank broke 1 h"]];
 let seedingOct26 = false;
 async function seedOct26() {
-  if (seedingOct26 || !isAdmin() || !navigator.onLine) return; seedingOct26 = true;
+  if (seedingOct26 || !realAdmin() || !navigator.onLine) return; seedingOct26 = true;
   try {
     const flag = doc(db, "fcSettings", "seed-2026-10-26-30-metres-v3"); if ((await getDoc(flag)).exists()) return;
     if (!(await getDoc(doc(db, "fcSettings", "seed-2026-10-metres"))).exists()) return;
