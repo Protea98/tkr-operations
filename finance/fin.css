@@ -108,3 +108,5 @@ tfoot td{border-top:2px solid var(--line)}
 .dup{display:inline-flex;align-items:center;min-height:36px;padding:6px 12px;border-radius:8px;border:1px solid #d4a12a;color:#7a5a10;font-weight:700;font-size:13.5px;cursor:pointer;white-space:nowrap;text-transform:none;letter-spacing:0}
 .dup:hover{background:rgba(212,161,42,.12)}
 @media (max-width:600px){.dslot{grid-template-columns:70px 1fr}.dslot .dup{grid-column:1/-1}}
+.dfile{align-items:center;gap:4px;padding:3px 4px 3px 10px;border:1px solid var(--line,#e2dccd);border-radius:8px;background:#faf7ef}
+.dfile .dfn{font-size:13px;font-weight:600;margin-right:4px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
