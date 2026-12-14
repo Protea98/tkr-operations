@@ -139,10 +139,41 @@ const TILES = () => [
   ["suppliers", "Suppliers", "The supplier list", isFin(), '<path d="M3 21h18M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/>'],
   ["settings", "Settings", "People, VAT, accounts, tax tables, backup", isAdmin() || X(), '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'],
 ].filter(t => t[3]);
+/* ---------- office home: the Daily Document Control tracker first (the TKR scope, one column per day), then all other finance work in one place ---------- */
+const DCT = [["Daily inputs", [["AR", "Attendance report"], ["JC", "Job card"], ["CL", "Checklist"], ["SMI", "Site manager inspection"], ["SERV", "Service"], ["SER JC", "Service job card"], ["NR PTO", "NR PTO"], ["NR SOP", "NR SOP"], ["MA", "Machines available"], ["BR", "Breakdown report"], ["SL", "Stock list (in / out for the day)"]]], ["Outputs", [["PR", "Payment request"], ["HAZ", "Hazard report"]]]];
+const DCT_NEXT = { "": "✓", "✓": "✗", "✗": "N/A", "N/A": "" };
+let dctYm = new Date().toISOString().slice(0, 7), dct = {}, dctUnsub = null, dctKey = "";
+function dctSub() {
+  if (dctKey === dctYm && dctUnsub) return; dctUnsub?.(); dctKey = dctYm; dct = {};
+  dctUnsub = onSnapshot(doc(db, "fin", "dct-" + dctYm), s => { dct = (s.exists() && s.data().cells) || {}; soft(); }, e => console.warn(e));
+}
+function dctView() {
+  dctSub();
+  const [y, m] = dctYm.split("-").map(Number), n = new Date(y, m, 0).getDate(), days = Array.from({ length: n }, (_, i) => i + 1), td = new Date(), isT = d => td.getFullYear() === y && td.getMonth() + 1 === m && td.getDate() === d;
+  const wk = d => [0, 6].includes(new Date(y, m - 1, d).getDay()), dn = d => new Date(y, m - 1, d).toLocaleDateString("en-ZA", { weekday: "short" }).slice(0, 3);
+  const mon = new Date(y, m - 1, 1).toLocaleDateString("en-ZA", { month: "long", year: "numeric" });
+  const upTo = td.getFullYear() * 12 + td.getMonth() > y * 12 + m - 1 ? n : td.getFullYear() === y && td.getMonth() + 1 === m ? td.getDate() : 0;
+  const all = DCT.flatMap(([, L]) => L), out = []; for (let d = 1; d <= upTo; d++) all.forEach(([c, t]) => { if (!dct[c + "|" + d]) out.push(d); });
+  const toDate = upTo ? all.length * upTo : 0, got = all.reduce((k, [c]) => k + days.filter(d => d <= upTo && ["✓", "N/A"].includes(dct[c + "|" + d])).length, 0);
+  const cell = (c, d) => { const v = dct[c + "|" + d] || ""; return `<td class="${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}"><button type="button" class="dc ${v === "✓" ? "ok" : v === "✗" ? "no" : v ? "na" : ""}" data-dct="${esc(c)}|${d}" aria-label="${esc(c)} day ${d}: ${v || "not marked"}">${v}</button></td>`; };
+  return `<section class="card dct"><div class="row" style="justify-content:space-between;align-items:flex-start;gap:10px">
+    <div><h2 style="margin:0">Daily document control</h2><p class="muted" style="margin:4px 0 0">Tap a box: ✓ received · ✗ outstanding · N/A not needed that day · tap again to change. Grey columns are weekends.</p></div>
+    <div class="row"><button type="button" class="ghost sm" data-dctm="-1" aria-label="Previous month">‹</button><b style="min-width:130px;text-align:center">${esc(mon)}</b><button type="button" class="ghost sm" data-dctm="1" aria-label="Next month">›</button></div></div>
+    <div class="dctsum"><span><b>${got}</b> of ${toDate} received up to ${upTo ? (upTo === n ? "month end" : "today") : "–"}</span>${upTo ? `<span class="${toDate - got ? "bad" : "good"}"><b>${toDate - got}</b> outstanding or not marked</span>` : ""}</div>
+    <div class="dctwrap"><table class="dctt"><thead><tr><th class="c">Code</th><th class="d">Document</th>${days.map(d => `<th class="${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}">${d}<small>${dn(d)}</small></th>`).join("")}<th class="dd">Days done</th></tr></thead>
+    <tbody>${DCT.map(([g, L]) => `<tr class="grp"><td colspan="${n + 3}">${g}</td></tr>` + L.map(([c, t]) => `<tr><td class="c">${esc(c)}</td><td class="d">${esc(t)}</td>${days.map(d => cell(c, d)).join("")}<td class="dd">${days.filter(d => dct[c + "|" + d] === "✓").length}</td></tr>`).join("")).join("")}</tbody></table></div></section>`;
+}
+async function dctClick(b) {
+  if (b.dataset.dctm) { const [y, m] = dctYm.split("-").map(Number), d = new Date(y, m - 1 + Number(b.dataset.dctm), 1); dctYm = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; render(); return; }
+  const k = b.dataset.dct, v = DCT_NEXT[dct[k] || ""]; dct = { ...dct, [k]: v }; if (!v) delete dct[k]; render();
+  try { await setDoc(doc(db, "fin", "dct-" + dctYm), { kind: "dct", ym: dctYm, cells: { [k]: v || "" }, at: Date.now(), by: myName() || "Office" }, { merge: true }); } catch (x) { fail(x); }
+}
+let workOpen = false;
 function homeView() {
-  return `<div class="tiles">${TILES().map(([k, t, d, , ic, n]) => `<button type="button" class="tile" data-v="${k}"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic}</svg></span>
-    <span><b>${esc(t)}${n ? ` <span class="cnt">${n}</span>` : ""}</b><small>${esc(d)}</small></span></button>`).join("")}</div>
-    ${X() ? `<p class="info" style="margin-top:14px">Open for exploring: everyone can see and use every part of Finance without signing in. Muneer or Amogelang closes it under Settings when Finance starts for real.</p>` : user.isAnonymous ? `<p class="muted" style="margin-top:14px">Finance, approvers and managers: tap Finance sign in at the top.</p>` : ""}`;
+  const T = TILES().filter(t => t[0] !== "req"), waiting = T.reduce((k, t) => k + (Number(t[5]) || 0), 0);
+  return dctView() + `<section class="card work"><button type="button" class="workhead" data-work="1" aria-expanded="${workOpen}"><span><b>All finance work</b><small>Requests, quotes, POs, invoices, payments, bank, VAT, reports, payroll, assets, suppliers and settings – all in one place</small></span>${waiting ? `<span class="cnt">${waiting} waiting</span>` : ""}<span class="chev">${workOpen ? "▲" : "▼"}</span></button>
+    ${workOpen ? `<div class="worklist">${T.map(([k, t, d, , ic, n]) => `<button type="button" class="wl" data-v="${k}"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic}</svg></span><span><b>${esc(t)}${n ? ` <span class="cnt">${n}</span>` : ""}</b><small>${esc(d)}</small></span></button>`).join("")}</div>` : ""}</section>
+    ${X() ? `<p class="info" style="margin-top:14px">Open for exploring: everyone can see and use every part of Finance without signing in. Muneer or Amogelang closes it under Settings when Finance starts for real.</p>` : ""}`;
 }
 function tabs() {
   if (!inOffice()) { $("tabs").innerHTML = ""; return; }
@@ -276,7 +307,9 @@ async function saveFile(poId, kind, file, onPo = true) {
 $("main").addEventListener("click", async e => {
   const rq = e.target.closest("[data-rq]"); if (rq) { Q.click(rq); return; }
   const bk = e.target.closest("[data-b]"); if (bk) { if (!e.target.closest("select,input,a") || bk.tagName === "BUTTON") B.click(bk); return; }
-  const tile = e.target.closest(".tile[data-v]"); if (tile) { go(tile.dataset.v); return; }
+  const tile = e.target.closest(".tile[data-v], .wl[data-v]"); if (tile) { go(tile.dataset.v); return; }
+  const dc = e.target.closest("[data-dct], [data-dctm]"); if (dc) { dctClick(dc); return; }
+  if (e.target.closest("[data-work]")) { workOpen = !workOpen; render(); return; }
   const b = e.target.closest("button,[data-open]"); if (!b) return;
   if (b.id === "addLine") { draft.lines.push({ desc: "", qty: 1, price: "" }); render(); return; }
   if (b.dataset.del != null) { draft.lines.splice(+b.dataset.del, 1); render(); return; }

@@ -356,10 +356,36 @@ function dashDayView(d) {
     + hourBoard(d, "Day") + hourBoard(d, "Night")
     + bdDayCard(d) + workbookSection(); }
 /* the live board in four plain parts, one at a time, so it is easy to follow */
-const NOW_PARTS = [["status", "Machines now", "Which machines are working or down right now"], ["hours", "Hour by hour", "This shift, hour by hour"], ["sheet", "Day sheets", "The workbook: fill in the hours, like the Excel"], ["reports", "Reports", "Checklists, breakdowns, job cards, availability"]];
+const NOW_PARTS = [["status", "Dashboard", "What is working, what is down and for how long"], ["hours", "Hour by hour", "This shift, hour by hour"], ["sheet", "Day sheets", "The workbook: fill in the hours, like the Excel"], ["reports", "Reports", "Checklists, breakdowns, job cards, availability"]];
 let nowPart = (() => { try { return localStorage.getItem("cc-now-part") || "status"; } catch { return "status"; } })();
 if (!NOW_PARTS.some(x => x[0] === nowPart)) nowPart = "status";
 const nowSwitch = () => `<nav class="nowsw" aria-label="What to show">${NOW_PARTS.map(([k, t, s], i) => `<button type="button" data-nowpart="${k}" aria-pressed="${nowPart === k}"><span class="nn">${i + 1}</span><b>${t}</b><small>${s}</small></button>`).join("")}</nav>`;
+/* the dashboard: one plain sentence, four numbers, what is down and for how long, and each group as a bar */
+function dashTop(ALL, shT, dayT) {
+  const now = Date.now(), F = fleet().map(([g, L]) => [g, L.filter(m => !offNow(m))]).filter(([, L]) => L.length);
+  const down = ALL.map(m => { const st = stateNow(m); if (!["BD", "PM", "NU"].includes(st)) return null; const s0 = statusNow(m); return { m, st, k: downSince(m, st) || (s0 ? toMs(s0.start) : null), why: reasonNow(m) || "" }; }).filter(Boolean).sort((x, y) => (x.k || now) - (y.k || now));
+  const n = t => down.filter(x => x.st === t).length, work = ALL.length - down.length, mtd = fleetSum(ALL, m => mtdSum(m));
+  const pc = t => t.avail + t.down ? Math.round(t.avail / (t.avail + t.down) * 100) : null;
+  const long = h => h >= 24 ? `${Math.floor(h / 24)} day${Math.floor(h / 24) === 1 ? "" : "s"} ${hm(h % 24)} h` : `${hm(h)} h`;
+  const when = k => k ? `${tOf(k)}${ymd(new Date(k)) !== today() ? " · " + fmt(ymd(new Date(k))).slice(0, 5) : ""}` : "–";
+  const parts = [n("BD") && `${n("BD")} broken down`, n("PM") && `${n("PM")} on maintenance`, n("NU") && `${n("NU")} not in use`].filter(Boolean);
+  const bar = (v, lbl) => `<div class="kbar"><span>${lbl}</span><div class="ktrack"><i style="width:${v ?? 0}%" class="${v == null ? "" : v >= 85 ? "g" : v >= 60 ? "a" : "r"}"></i></div><b>${v == null ? "–" : v + "%"}</b></div>`;
+  return `<section class="dash">
+    <p class="dhead"><b>${work} of ${ALL.length}</b> machines are working right now${parts.length ? ` · ${parts.join(" · ")}` : " · nothing is down"}.</p>
+    <div class="dnums">
+      <div class="dn g"><small>Working now</small><b>${work}<span>/${ALL.length}</span></b></div>
+      <div class="dn ${n("BD") ? "r" : ""}"><small>Broken down</small><b>${n("BD")}</b></div>
+      <div class="dn"><small>Available this shift</small><b>${pcOf(shT)}</b><em>today ${pcOf(dayT)}</em></div>
+      <div class="dn"><small>Available this month</small><b>${pcOf(mtd)}</b><em>${monthName(today().slice(0, 7))}</em></div>
+    </div>
+    <div class="dcols">
+      <div class="dcard"><h3>Down right now${down.length ? ` (${down.length})` : ""}</h3>
+        ${down.length ? `<table class="dtab"><thead><tr><th>Machine</th><th>What</th><th>Since</th><th>Down for</th><th>Reason</th></tr></thead><tbody>${down.map(x => `<tr><td><b>${esc(x.m)}</b></td><td><span class="dtag ${x.st}">${TYPES[x.st]}</span></td><td>${when(x.k)}</td><td class="num">${x.k ? long((now - x.k) / 36e5) : "–"}</td><td class="why">${esc(x.why)}</td></tr>`).join("")}</tbody></table>` : '<p class="muted">Every machine is working.</p>'}
+        <p class="muted" style="margin:8px 0 0">Longest down at the top.</p></div>
+      <div class="dcard"><h3>Availability per group</h3><p class="muted" style="margin:-4px 0 10px">Top bar this shift, bottom bar this month. Green 85% and up · amber 60–84% · red under 60%.</p>
+        ${F.map(([g, L]) => { const w = L.filter(m => ["OP", "?"].includes(stateNow(m))).length; return `<div class="dgrp"><div class="dgh"><b>${esc(g)}</b><span>${w} of ${L.length} working</span></div>${bar(pc(fleetSum(L, m => shiftSum(m, ...(() => { const c = shiftNow(); return [c.d, c.sh]; })()))), "Shift")}${bar(pc(fleetSum(L, m => mtdSum(m))), "Month")}</div>`; }).join("")}</div>
+    </div></section>`;
+}
 function nowView() {
   const P = nowPart;
   const F = fleet(), ALL = F.flatMap(([, L]) => L).filter(m => !offNow(m)), nOff = F.flatMap(([, L]) => L).length - ALL.length, open = evs().filter(e => !e.end).sort((a, b) => toMs(a.start) - toMs(b.start));
@@ -370,11 +396,8 @@ function nowView() {
   return pageHead("New Control · live", "Machine status", new Date(Date.now()).toLocaleDateString("en-ZA", { weekday: "long", day: "numeric", month: "long" }) + ` · ${ssh} shift`, "", "")   // the dashboard only shows: everything is captured in the day sheet below, Documents and Settings
     + statusBar() + nowSwitch()
     + (P === "status" ? ""
-    + `<div class="tiles ctiles"><div class="tile good"><div class="l">Available</div><div class="n">${pcOf(shT)}</div><div class="s">this shift · today ${pcOf(dayT)} · month to date ${pcOf(ALL.map(m => mtdSum(m)).reduce((a2, q) => ({ avail: a2.avail + q.avail, down: a2.down + q.down }), { avail: 0, down: 0 }))}</div></div>
-      <div class="tile good"><div class="l">Working</div><div class="n">${cnt("OP")}<small>/${ALL.length}</small></div><div class="s">${cnt("SB") ? cnt("SB") + " refuelling" : "machines"}</div></div>
-      <div class="tile ${cnt("BD") ? "alert" : ""}"><div class="l">Breakdown</div><div class="n">${cnt("BD")}</div><div class="s">now</div></div>
-      <div class="tile"><div class="l">Maintenance</div><div class="n">${cnt("PM")}</div><div class="s">${nOff ? nOff + " not on site" : "now"}</div></div></div>`
-    + `<p class="howto">Each block is one machine. <b class="k op">Green</b> working · <b class="k bd">Red</b> breakdown · <b class="k pm">Blue</b> planned maintenance · <b class="k nu">Grey</b> not in use. Tap <b>Hour by hour</b> to see when it happened.</p>`
+    + dashTop(ALL, shT, dayT)
+    + `<h2 class="secth">Every machine</h2><p class="howto">Each block is one machine. <b class="k op">Green</b> working · <b class="k bd">Red</b> breakdown · <b class="k pm">Blue</b> planned maintenance · <b class="k nu">Grey</b> not in use.</p>`
     + `<div class="fleet">${F.map(([g, L]) => { const gT = fleetSum(L, m => shiftSum(m, sd, ssh)); return `<section class="grp"><h3>${esc(g)}<span>${L.every(offNow) ? "not on site" : `${L.filter(m => ["OP", "?"].includes(stateNow(m))).length}/${L.filter(m => !offNow(m)).length} working${L.some(m => stateNow(m) === "SB") ? ` · ${L.filter(m => stateNow(m) === "SB").length} refuelling` : ""} · ${pcOf(gT)}`}</span></h3><div class="mlist">${L.map(m => { const s0 = statusNow(m), st = stateNow(m), s = s0 && s0.type === st ? s0 : null; return `<div class="mach ${s ? s.type : st === "?" ? "UN" : st}"><b>${esc(m)}</b><small>${st === "OFF" ? "Not on site" : s ? `${TYPES[s.type]}${(() => { const k = downSince(m, s.type); return k ? ` since ${tOf(k)}${ymd(new Date(k)) !== today() ? " " + fmt(ymd(new Date(k))).slice(0, 5) : ""}` : ""; })()}` : st === "OP" ? "Operating" : st === "SB" ? "Refuelling" : st === "?" ? "Operational" : (TYPES[st] || st) + (() => { const k = ["BD", "PM"].includes(st) ? downSince(m, st) : null; return k ? ` since ${tOf(k)}${ymd(new Date(k)) !== today() ? " " + fmt(ymd(new Date(k))).slice(0, 5) : ""}` : ""; })()}</small>${st !== "OP" && st !== "?" && reasonNow(m) ? `<small class="why">${esc(reasonNow(m))}</small>` : ""}</div>`; }).join("")}</div>
         </section>`; }).join("")}</div>`
 
