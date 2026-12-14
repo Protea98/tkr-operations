@@ -266,11 +266,11 @@ service cloud.firestore {
         || (finSupArea() != '' && request.resource.data.kind in ['inv', 'pay'] && request.resource.data.get('cc', '') == finSupArea());
       allow delete: if finFinance() || (finPayroll() && resource.data.kind in ['emp', 'emprate', 'payrun']);
     }
-    // material requisitions: anyone asks, finance approves or declines, the quotations person attaches quotes and raises the PO
+    // material requisitions: anyone asks, their direct manager approves or declines, the quotations person attaches quotes and raises the PO
     match /req/{id} {
-      allow read: if finFinance() || finBuyer() || finMgmt() || (signedIn() && resource.data.uid == request.auth.uid);
-      allow create: if signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'Waiting for finance';
-      allow update: if finFinance() || finBuyer();
+      allow read: if finFinance() || finBuyer() || finMgmt() || (signedIn() && resource.data.uid == request.auth.uid) || (signedIn() && myEmail() != '' && resource.data.get('mgr', '') == myEmail());
+      allow create: if signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'Waiting for the manager';
+      allow update: if finFinance() || finBuyer() || (signedIn() && myEmail() != '' && resource.data.get('mgr', '') == myEmail());
       allow delete: if isAdmin();
     }
     match /reqSeq/{n} {

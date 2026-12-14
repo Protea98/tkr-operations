@@ -53,6 +53,7 @@ const isAppr = () => isAdmin() || X() || (!!email && (cfg.approvers || []).inclu
 const inList = k => !!email && (cfg[k] || []).includes(email);
 const isMgmt = () => isAdmin() || X() || inList("management");
 const isBuy = () => isAdmin() || X() || inList("buyers");
+const isReqMgr = () => isAdmin() || X() || inList("reqManagers");
 const isSup = () => inList("supervisors") && !!supArea();
 const supArea = () => (cfg.supArea || {})[email] || "";
 const isPay = () => isAdmin() || X() || inList("payroll");
@@ -87,10 +88,10 @@ let spCfg = null;
 const SP = { configured: () => spConfigured(spCfg), ready: () => spReady(), who: () => spWho(), signIn: () => spSignIn(), upload: (f, n, b) => spUpload(f, n, b) };
 function start() {
   unsubs.forEach(f => f()); unsubs = []; pos = []; B.stop(); Q.stop();
-  Q.init({ db, roles: { isFin, isBuy, isMgmt }, user: () => user, email: () => email, myName, suppliers: () => suppliers, costCentres: () => cfg.costCentres || COST_CENTRES, soft, render: () => render(),
+  Q.init({ db, roles: { isFin, isBuy, isMgmt, isAdmin, isReqMgr, isAll: () => isAdmin() || X() }, managers: () => cfg.reqManagers || [], user: () => user, email: () => email, myName, suppliers: () => suppliers, costCentres: () => cfg.costCentres || COST_CENTRES, soft, render: () => render(),
     go, lsSet, startPo, h: { esc, money, fmtD, today, toast, fail, readFile, openFile, loadLib } });
   B.init({ db, roles: { isAdmin, isFin, isAppr, isMgmt, isSup, isPay, isClock, supArea }, cfg: () => cfg, pos: () => pos, suppliers: () => suppliers, user: () => user,
-    myName, vatRate, COST_CENTRES, soft, render: () => render(), sp: SP, h: { esc, money, fmtD, today, toast, fail, readFile, openFile, loadLib } });
+    myName, vatRate, COST_CENTRES, soft, render: () => render(), sp: SP, h: { esc, money, fmtD, today, toast, fail, readFile, openFile, loadLib, showName } });
   if (!user.isAnonymous) getDoc(doc(db, "fcSettings", "sharepoint")).then(async s => { spCfg = s.exists() ? s.data() : null; if (spConfigured(spCfg)) { try { await spInit(spCfg); } catch (e) { console.warn(e); } } }).catch(() => {});
   unsubs.push(onSnapshot(doc(db, "config", "finance"), s => { cfg = { approvers: [], finance: [], vatRate: 15, ...(s.exists() ? s.data() : {}) }; subPos(); B.subscribe(); Q.subscribe(); soft(); }, () => {}));
   unsubs.push(onSnapshot(collection(db, "poSuppliers"), s => { suppliers = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name)); soft(); }, () => {}));
@@ -110,7 +111,7 @@ function subPos() {
 const TILES = () => [
   ["req", "Request material", "Ask for what you need – finance approves it", true, '<path d="M9 2h6v4H9zM6 4h12v18H6z"/><path d="M9 11h6M9 15h6"/>'],
   ["myreq", "My requests", "Follow the requests you made", true, '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'],
-  ["reqok", "Approve requisitions", "Requests waiting for finance", isFin(), '<path d="M20 6L9 17l-5-5"/>', Q.counts().toApprove],
+  ["reqok", "Approve requests", "Requests from the people who report to you", isReqMgr(), '<path d="M20 6L9 17l-5-5"/>', Q.counts().toApprove],
   ["quotes", "Get quotations", "Approved requests: quotes, then the PO", isBuy() || isFin(), '<path d="M4 4h16v12H5.2L4 17.2z"/><path d="M8 9h8M8 12h5"/>', Q.counts().toQuote],
   ["raise", "Raise a PO", "Order with the supplier's quote", isBuy() || isFin(), '<path d="M12 5v14M5 12h14"/>'],
   ["mine", "My POs", "Follow the POs you raised", isBuy() || isFin() || pos.some(p => p.uid === user.uid), '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'],
@@ -517,7 +518,7 @@ async function addSupplier() {
 }
 
 /* ---------- settings (admins) ---------- */
-const LEVELS = [["finance", "Finance", "Approve requisitions; invoices, payments, bank and supplier statements, VAT, suppliers"], ["buyers", "Quotations", "Get quotations for approved requisitions and raise the POs"], ["approvers", "PO approvers", "Approve or reject POs"],
+const LEVELS = [["finance", "Finance", "Invoices, payments, bank and supplier statements, VAT, suppliers"], ["reqManagers", "Managers", "Approve or decline the material requests of the people who report to them"], ["buyers", "Quotations", "Get quotations for approved requests and raise the POs"], ["approvers", "PO approvers", "Approve or reject POs"],
   ["supervisors", "Supervisors", "Upload supplier invoices and proof of payment for their own area"], ["management", "Management", "See all reports and export them"],
   ["clockings", "Clockings", "Capture clockings only"], ["payroll", "Payroll", "Run payroll and issue payslips only"]];
 function settingsView() {
