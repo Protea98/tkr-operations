@@ -116,7 +116,7 @@ function subPos() {
 
 /* ---------- home: one tile per job, only the jobs this person may do ---------- */
 const TILES = () => [
-  ["req", "Request material", "Ask for what you need – finance approves it", true, '<path d="M9 2h6v4H9zM6 4h12v18H6z"/><path d="M9 11h6M9 15h6"/>'],
+  ["req", "Request material", "Ask for what you need – your manager approves it", true, '<path d="M9 2h6v4H9zM6 4h12v18H6z"/><path d="M9 11h6M9 15h6"/>'],
   ["myreq", "My requests", "Follow the requests you made", true, '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'],
   ["qcheck", "Check quotes", "Quotes to check against what was requested", isFin(), '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11l2 2 4-4"/>', Q.counts().toCheck],
   ["reqok", "Approve requests", "Requests from the people who report to you", isReqMgr(), '<path d="M20 6L9 17l-5-5"/>', Q.counts().toApprove],
