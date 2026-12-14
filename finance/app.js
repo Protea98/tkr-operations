@@ -593,3 +593,10 @@ async function addAcc() {
 /* always run the newest version: check for an update each time Finance opens, and reload once when it arrives */
 if ("serviceWorker" in navigator) { if (navigator.serviceWorker.controller) { let r = false; navigator.serviceWorker.addEventListener("controllerchange", () => { if (r) return; r = true; location.reload(); }); }
   navigator.serviceWorker.register("../sw.js", { scope: "../", updateViaCache: "none" }).then(r => r.update()).catch(() => {}); }
+
+/* Back goes to the Finance landing (the material request) first; only from the landing does it leave Finance */
+document.addEventListener("click", e => {
+  if (!e.target.closest?.(".tkr-back")) return;
+  if (inOffice()) { e.stopImmediatePropagation(); e.preventDefault(); $("signBtn").click(); scrollTo(0, 0); return; }
+  if (Q.isOpen() || view !== "home") { e.stopImmediatePropagation(); e.preventDefault(); Q.close(); view = "home"; render(); scrollTo(0, 0); }
+}, true);
