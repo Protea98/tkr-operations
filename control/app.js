@@ -1342,8 +1342,9 @@ async function bus14() { const KEY = "seed_bus_chat_2026-12-14"; if (recs.some(r
     await put({ id: KEY, kind: "seed", ym: "setup", at: Date.now(), date: today() }, "Support fleet 09/12 to 14/12 from the chat: TKR06 brake failure from 09/12 08:57, TKR09 operational 10/12 07:02, TKR027 rear diff 10/12 11:35 to 12/12 11:06", AD);
     undo = keep; await metaSet("undo", undo).catch(() => {}); bump(); } finally { seeding = false; } }
 /* 14/12 day shift so far: TKRH015 hammer seized (from 04:43), TKRH017 standby in the pit, TKRH019 no VDS control, TKRH011 failed to tag for diesel 08:45 */
-async function now14() { const KEY = "seed_day_so_far_2026-12-14_v2"; if (recs.some(r => r.id === KEY) || !recs.some(r => r.id === SH_13N.key) || !sync.fullAt || seeding) return; seeding = true;
+async function now14() { const KEY = "seed_day_so_far_2026-12-14_v3"; if (recs.some(r => r.id === KEY) || !recs.some(r => r.id === SH_13N.key) || !sync.fullAt || seeding) return; seeding = true;
   try { const keep = undo.slice(), AD = "Admin", d = "2026-12-14", now = Date.now();
+    for (const e of evsOf("TKRH022").filter(e => !e.deleted && e.type === "NU" && !e.end && e.start < "2026-12-09T06:00")) await put({ ...e, end: "2026-12-09T06:00", endBy: AD, action: "In production from 09/12 (COF done, refuelled 15:33)" }, null, AD);   // the old COF standby was still open
     if (!evsOf("TKRH017").some(e => e.id === "ev_now14_TKRH017" && !e.deleted)) await put({ id: "ev_now14_TKRH017", kind: "ev", ym: "2026-12", machine: "TKRH017", group: groupOf("TKRH017"), type: "NU", start: "2026-12-14T06:00", end: "", reason: "Standby in the pit – to be trammed to Rompad on day shift" }, null, AD);
     if (!evsOf("TKRH011").some(e => e.id === "ev_now14_TKRH011" && !e.deleted)) await put({ id: "ev_now14_TKRH011", kind: "ev", ym: "2026-12", machine: "TKRH011", group: groupOf("TKRH011"), type: "SB", start: "2026-12-14T08:45", end: "", reason: "Failed to tag for diesel" }, null, AD);
     bump();
