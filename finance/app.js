@@ -152,20 +152,24 @@ function dctView() {
   const [y, m] = dctYm.split("-").map(Number), n = new Date(y, m, 0).getDate(), days = Array.from({ length: n }, (_, i) => i + 1), td = new Date(), isT = d => td.getFullYear() === y && td.getMonth() + 1 === m && td.getDate() === d;
   const wk = d => [0, 6].includes(new Date(y, m - 1, d).getDay()), dn = d => new Date(y, m - 1, d).toLocaleDateString("en-ZA", { weekday: "short" }).slice(0, 3);
   const mon = new Date(y, m - 1, 1).toLocaleDateString("en-ZA", { month: "long", year: "numeric" });
-  const upTo = td.getFullYear() * 12 + td.getMonth() > y * 12 + m - 1 ? n : td.getFullYear() === y && td.getMonth() + 1 === m ? td.getDate() : 0;
-  const all = DCT.flatMap(([, L]) => L), out = []; for (let d = 1; d <= upTo; d++) all.forEach(([c, t]) => { if (!dct[c + "|" + d]) out.push(d); });
-  const toDate = upTo ? all.length * upTo : 0, got = all.reduce((k, [c]) => k + days.filter(d => d <= upTo && ["✓", "N/A"].includes(dct[c + "|" + d])).length, 0);
-  const cell = (c, d) => { const v = dct[c + "|" + d] || ""; return `<td class="${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}"><button type="button" class="dc ${v === "✓" ? "ok" : v === "✗" ? "no" : v ? "na" : ""}" data-dct="${esc(c)}|${d}" aria-label="${esc(c)} day ${d}: ${v || "not marked"}">${v}</button></td>`; };
+  const past = td.getFullYear() * 12 + td.getMonth() > y * 12 + m - 1, cur = td.getFullYear() === y && td.getMonth() + 1 === m;
+  const shifts = []; for (const d of days) for (const s of ["D", "N"]) if (past || (cur && (d < td.getDate() || (d === td.getDate() && (s === "D" || td.getHours() >= 18))))) shifts.push(d + "|" + s);
+  const val = (c, d, s) => dct[c + "|" + d + "|" + s] || (s === "D" ? dct[c + "|" + d] : "") || "";
+  const all = DCT.flatMap(([, L]) => L), toDate = all.length * shifts.length;
+  const got = all.reduce((k, [c]) => k + shifts.filter(x => { const [d, s] = x.split("|"); return ["✓", "N/A"].includes(val(c, d, s)); }).length, 0);
+  const cell = (c, d, s) => { const v = val(c, d, s); return `<td class="${s === "N" ? "nt " : "dy "}${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}"><button type="button" class="dc ${v === "✓" ? "ok" : v === "✗" ? "no" : v ? "na" : ""}" data-dct="${esc(c)}|${d}|${s}" aria-label="${esc(c)} day ${d} ${s === "D" ? "day" : "night"} shift: ${v || "not marked"}">${v}</button></td>`; };
   return `<section class="card dct"><div class="row" style="justify-content:space-between;align-items:flex-start;gap:10px">
-    <div><h2 style="margin:0">Daily document control</h2><p class="muted" style="margin:4px 0 0">Tap a box: ✓ received · ✗ outstanding · N/A not needed that day · tap again to change. Grey columns are weekends.</p></div>
+    <div><h2 style="margin:0">Daily document control</h2><p class="muted" style="margin:4px 0 0">Each day has a Day and a Night shift box. Tap a box: ✓ received · ✗ outstanding · N/A not needed · tap again to change. Grey columns are weekends.</p></div>
     <div class="row"><button type="button" class="ghost sm" data-dctm="-1" aria-label="Previous month">‹</button><b style="min-width:130px;text-align:center">${esc(mon)}</b><button type="button" class="ghost sm" data-dctm="1" aria-label="Next month">›</button></div></div>
-    <div class="dctsum"><span><b>${got}</b> of ${toDate} received up to ${upTo ? (upTo === n ? "month end" : "today") : "–"}</span>${upTo ? `<span class="${toDate - got ? "bad" : "good"}"><b>${toDate - got}</b> outstanding or not marked</span>` : ""}</div>
-    <div class="dctwrap"><table class="dctt"><thead><tr><th class="c">Code</th><th class="d">Document</th>${days.map(d => `<th class="${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}">${d}<small>${dn(d)}</small></th>`).join("")}<th class="dd">Days done</th></tr></thead>
-    <tbody>${DCT.map(([g, L]) => `<tr class="grp"><td colspan="${n + 3}">${g}</td></tr>` + L.map(([c, t]) => `<tr><td class="c">${esc(c)}</td><td class="d">${esc(t)}</td>${days.map(d => cell(c, d)).join("")}<td class="dd">${days.filter(d => dct[c + "|" + d] === "✓").length}</td></tr>`).join("")).join("")}</tbody></table></div></section>`;
+    <div class="dctsum"><span><b>${got}</b> of ${toDate} received up to ${shifts.length ? (past ? "month end" : "this shift") : "–"}</span>${shifts.length ? `<span class="${toDate - got ? "bad" : "good"}"><b>${toDate - got}</b> outstanding or not marked</span>` : ""}</div>
+    <div class="dctwrap"><table class="dctt"><thead><tr><th class="c" rowspan="2">Code</th><th class="d" rowspan="2">Document</th>${days.map(d => `<th colspan="2" class="${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}">${d}<small>${dn(d)}</small></th>`).join("")}<th class="dd" rowspan="2">Shifts done</th></tr>
+    <tr class="sh">${days.map(d => `<th class="${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}">D</th><th class="nt ${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}">N</th>`).join("")}</tr></thead>
+    <tbody>${DCT.map(([g, L]) => `<tr class="grp"><td colspan="${n * 2 + 3}">${g}</td></tr>` + L.map(([c, t]) => `<tr><td class="c">${esc(c)}</td><td class="d">${esc(t)}</td>${days.map(d => cell(c, d, "D") + cell(c, d, "N")).join("")}<td class="dd">${days.reduce((k, d) => k + ["D", "N"].filter(s => val(c, d, s) === "✓").length, 0)}</td></tr>`).join("")).join("")}</tbody></table></div>
+    <p class="muted" style="margin:8px 0 0">D = day shift (06:00–18:00) · N = night shift (18:00–06:00)</p></section>`;
 }
 async function dctClick(b) {
   if (b.dataset.dctm) { const [y, m] = dctYm.split("-").map(Number), d = new Date(y, m - 1 + Number(b.dataset.dctm), 1); dctYm = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; render(); return; }
-  const k = b.dataset.dct, v = DCT_NEXT[dct[k] || ""]; dct = { ...dct, [k]: v }; if (!v) delete dct[k]; render();
+  const k = b.dataset.dct, [kc, kd, ks] = k.split("|"), v = DCT_NEXT[dct[k] || (ks === "D" ? dct[kc + "|" + kd] : "") || ""]; dct = { ...dct, [k]: v }; if (!v) delete dct[k]; render();
   try { await setDoc(doc(db, "fin", "dct-" + dctYm), { kind: "dct", ym: dctYm, cells: { [k]: v || "" }, at: Date.now(), by: myName() || "Office" }, { merge: true }); } catch (x) { fail(x); }
 }
 let workOpen = false;
