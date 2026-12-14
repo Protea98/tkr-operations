@@ -74,8 +74,9 @@ onAuthStateChanged(auth, async u => {
 function head() { $("who").textContent = office || (user && !user.isAnonymous ? showName(email) : ""); $("signBtn").textContent = inOffice() ? "Log out" : "Office login"; }
 $("signBtn").onclick = async () => {
   if (inOffice()) { office = ""; lsSet("finOffice", ""); if (user && !user.isAnonymous) { await signOut(auth); } view = "home"; head(); B.subscribe(); Q.subscribe(); subPos(); render(); return; }
-  $("oErr").textContent = ""; $("officeDlg").hidden = false; $("oName").value = lsGet("finName") || ""; $("oName").focus();
+  enterOffice(lsGet("finName") || "Office");   // for now the office opens straight away, no name or password asked
 };
+function enterOffice(n) { office = n; lsSet("finOffice", n); view = "home"; head(); subPos(); B.subscribe(); Q.subscribe(); render(); }
 $("oCancel").onclick = () => $("officeDlg").hidden = true;
 $("oPass").onclick = () => { $("officeDlg").hidden = true; $("sErr").textContent = ""; $("signDlg").hidden = false; $("sEmail").focus(); };
 $("officeForm").onsubmit = e => { e.preventDefault(); const n = $("oName").value.trim(); if (!n) { $("oErr").textContent = "Type your name."; return; }
