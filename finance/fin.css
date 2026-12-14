@@ -96,3 +96,15 @@ tfoot td{border-top:2px solid var(--line)}
 .dctt thead tr.sh th.we{background:#3a3a3a}
 .dctt td.nt{border-right:2px solid #cfc6b0}
 .dctt button.dc{width:30px;height:32px}
+.dctt button.dc{position:relative}
+.dctt button.dc i.nf{position:absolute;right:1px;bottom:1px;font-style:normal;font-size:9px;line-height:1;padding:1px 3px;border-radius:6px;background:#111;color:#d4a12a}
+.dpanel{width:min(820px,100%)}
+.dstat{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.dstat button{min-height:40px}
+.dstat button.on.ok{background:#d9f0e2;border-color:#1e7d4f;color:#1e7d4f}.dstat button.on.no{background:#f8d7d3;border-color:#b03a2e;color:#b03a2e}.dstat button.on.na{background:#e6e3dc;border-color:#6b6558}
+.dgrph{margin:12px 0 4px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#a07818}
+.dslot{display:grid;grid-template-columns:90px 1fr auto;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line,#e2dccd)}
+.dfiles{display:flex;flex-wrap:wrap;gap:6px}.dfile{display:inline-flex;gap:2px}.dfile button{min-height:32px}
+.dup{display:inline-flex;align-items:center;min-height:36px;padding:6px 12px;border-radius:8px;border:1px solid #d4a12a;color:#7a5a10;font-weight:700;font-size:13.5px;cursor:pointer;white-space:nowrap;text-transform:none;letter-spacing:0}
+.dup:hover{background:rgba(212,161,42,.12)}
+@media (max-width:600px){.dslot{grid-template-columns:70px 1fr}.dslot .dup{grid-column:1/-1}}

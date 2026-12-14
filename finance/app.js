@@ -142,10 +142,37 @@ const TILES = () => [
 /* ---------- office home: the Daily Document Control tracker first (the TKR scope, one column per day), then all other finance work in one place ---------- */
 const DCT = [["Daily inputs", [["AR", "Attendance report"], ["JC", "Job card"], ["CL", "Checklist"], ["SMI", "Site manager inspection"], ["SERV", "Service"], ["SER JC", "Service job card"], ["NR PTO", "NR PTO"], ["NR SOP", "NR SOP"], ["MA", "Machines available"], ["BR", "Breakdown report"], ["SL", "Stock list (in / out for the day)"]]], ["Outputs", [["PR", "Payment request"], ["HAZ", "Hazard report"]]]];
 const DCT_NEXT = { "": "✓", "✓": "✗", "✗": "N/A", "N/A": "" };
-let dctYm = new Date().toISOString().slice(0, 7), dct = {}, dctUnsub = null, dctKey = "";
+let dctYm = new Date().toISOString().slice(0, 7), dct = {}, dctUnsub = null, dctKey = "", dctFiles = [], dctOpen = "";
+/* documents attached per box: per machine for machine documents, one general place for the rest */
+const DCT_MACH = ["JC", "CL", "SERV", "SER JC", "MA", "BR"];
+const DCT_FLEET = [["Rockbreakers", ["TKRH011", "TKRH015", "TKRH017", "TKRH019", "TKRH020", "TKRH021", "TKRH022"]], ["Buses", ["TKR020", "TKR021", "TKR023", "TKR024", "TKR025", "TKR026", "TKR027"]], ["Lowbed", ["TKR06"]], ["Water bowser", ["TKR09"]], ["Bakkies", ["LDV011", "LDV012"]], ["Drill rigs", ["TDR013", "TDR014", "TDR015"]]];
 function dctSub() {
-  if (dctKey === dctYm && dctUnsub) return; dctUnsub?.(); dctKey = dctYm; dct = {};
-  dctUnsub = onSnapshot(doc(db, "fin", "dct-" + dctYm), s => { dct = (s.exists() && s.data().cells) || {}; soft(); }, e => console.warn(e));
+  if (dctKey === dctYm && dctUnsub) return; dctUnsub?.(); dctKey = dctYm; dct = {}; dctFiles = [];
+  const u1 = onSnapshot(doc(db, "fin", "dct-" + dctYm), s => { dct = (s.exists() && s.data().cells) || {}; soft(); }, e => console.warn(e));
+  const u2 = onSnapshot(query(collection(db, "fin"), where("kind", "==", "dctf"), where("ym", "==", dctYm)), s => { dctFiles = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.at || 0) - (b.at || 0)); soft(); }, e => console.warn(e));
+  dctUnsub = () => { u1(); u2(); };
+}
+const dctFilesOf = k => dctFiles.filter(f => f.key === k);
+function dctPanel() {
+  const [c, d, sh] = dctOpen.split("|"), row = DCT.flatMap(([, L]) => L).find(x => x[0] === c); if (!row) return "";
+  const [y, m] = dctYm.split("-").map(Number), v = dct[dctOpen] || (sh === "D" ? dct[c + "|" + d] : "") || "", F = dctFilesOf(dctOpen);
+  const when = new Date(y, m - 1, +d).toLocaleDateString("en-ZA", { weekday: "long", day: "numeric", month: "long" }) + " · " + (sh === "D" ? "day shift" : "night shift");
+  const slot = (mc, label) => { const L = F.filter(f => (f.m || "") === mc); return `<div class="dslot"><b>${esc(label)}</b><div class="dfiles">${L.map(f => `<span class="dfile"><button type="button" class="sm" data-dctopen="${f.id}">${esc(f.name)}</button><button type="button" class="ghost sm" data-dctdel="${f.id}" aria-label="Remove ${esc(f.name)}">✕</button></span>`).join("")}</div><label class="dup">${L.length ? "Add another" : "Attach PDF"}<input type="file" accept="application/pdf,image/*" multiple data-dctup="${esc(mc)}" hidden></label></div>`; };
+  return `<div class="scrim" data-dctclose="1"><div class="panel dpanel" role="dialog" aria-label="${esc(row[1])}">
+    <div class="row" style="justify-content:space-between;align-items:flex-start"><div><h2 style="margin:0">${esc(c)} · ${esc(row[1])}</h2><p class="muted" style="margin:4px 0 0">${esc(when)}</p></div><button type="button" class="ghost sm" data-dctclose="1">Close</button></div>
+    <div class="dstat">${[["✓", "Received"], ["✗", "Outstanding"], ["N/A", "Not needed"], ["", "Clear"]].map(([x, t]) => `<button type="button" class="${v === x && x ? "on " : ""}${x === "✓" ? "ok" : x === "✗" ? "no" : x ? "na" : ""}" data-dctset="${x}">${x ? x + " " : ""}${t}</button>`).join("")}</div>
+    <h3 style="margin:14px 0 6px">${DCT_MACH.includes(c) ? "Documents per machine" : "Documents"}</h3><p class="muted" style="margin:0 0 8px">PDF or photo. Attaching a document marks the box received.</p>
+    ${DCT_MACH.includes(c) ? DCT_FLEET.map(([g, L]) => `<div class="dgrph">${esc(g)}</div>` + L.map(mc => slot(mc, mc)).join("")).join("") : slot("", "Documents for this shift")}
+  </div></div>`;
+}
+async function dctUpload(el) {
+  const files = [...el.files], mc = el.dataset.dctup, k = dctOpen, [c, d, sh] = k.split("|"); el.value = ""; if (!files.length || !k) return;
+  let n = 0; for (const f of files) { try { const file = await readFile(f), id = "dctf-" + dctYm + "-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6);
+      await setDoc(doc(db, "finFiles", id), { name: file.name, type: file.type, data: file.data, uid: user.uid, owner: "dct", at: Date.now() });
+      await setDoc(doc(db, "fin", id), { kind: "dctf", ym: dctYm, key: k, code: c, day: +d, shift: sh, m: mc, name: (mc ? mc + " – " : "") + file.name, file: id, at: Date.now(), by: myName() || "Office" }); n++; }
+    catch (x) { x?.code ? fail(x) : toast(f.name + ": " + x.message); } }
+  if (n && !dct[k]) { dct = { ...dct, [k]: "✓" }; setDoc(doc(db, "fin", "dct-" + dctYm), { kind: "dct", ym: dctYm, cells: { [k]: "✓" }, at: Date.now(), by: myName() || "Office" }, { merge: true }).catch(fail); }
+  if (n) toast(n + " document" + (n > 1 ? "s" : "") + " attached"); render();
 }
 function dctView() {
   dctSub();
@@ -157,19 +184,25 @@ function dctView() {
   const val = (c, d, s) => dct[c + "|" + d + "|" + s] || (s === "D" ? dct[c + "|" + d] : "") || "";
   const all = DCT.flatMap(([, L]) => L), toDate = all.length * shifts.length;
   const got = all.reduce((k, [c]) => k + shifts.filter(x => { const [d, s] = x.split("|"); return ["✓", "N/A"].includes(val(c, d, s)); }).length, 0);
-  const cell = (c, d, s) => { const v = val(c, d, s); return `<td class="${s === "N" ? "nt " : "dy "}${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}"><button type="button" class="dc ${v === "✓" ? "ok" : v === "✗" ? "no" : v ? "na" : ""}" data-dct="${esc(c)}|${d}|${s}" aria-label="${esc(c)} day ${d} ${s === "D" ? "day" : "night"} shift: ${v || "not marked"}">${v}</button></td>`; };
+  const cell = (c, d, s) => { const v = val(c, d, s), nf = dctFilesOf(c + "|" + d + "|" + s).length; return `<td class="${s === "N" ? "nt " : "dy "}${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}"><button type="button" class="dc ${v === "✓" ? "ok" : v === "✗" ? "no" : v ? "na" : ""}" data-dct="${esc(c)}|${d}|${s}" aria-label="${esc(c)} day ${d} ${s === "D" ? "day" : "night"} shift: ${v || "not marked"}${nf ? ", " + nf + " documents" : ""}">${v}${nf ? `<i class="nf">${nf}</i>` : ""}</button></td>`; };
   return `<section class="card dct"><div class="row" style="justify-content:space-between;align-items:flex-start;gap:10px">
-    <div><h2 style="margin:0">Daily document control</h2><p class="muted" style="margin:4px 0 0">Each day has a Day and a Night shift box. Tap a box: ✓ received · ✗ outstanding · N/A not needed · tap again to change. Grey columns are weekends.</p></div>
+    <div><h2 style="margin:0">Daily document control</h2><p class="muted" style="margin:4px 0 0">Each day has a Day and a Night shift box. Tap a box to attach the documents (per machine) and mark it ✓ received · ✗ outstanding · N/A not needed. The small number shows how many documents are attached. Grey columns are weekends.</p></div>
     <div class="row"><button type="button" class="primary sm" data-dctpdf="1">Print</button><button type="button" class="ghost sm" data-dctm="-1" aria-label="Previous month">‹</button><b style="min-width:130px;text-align:center">${esc(mon)}</b><button type="button" class="ghost sm" data-dctm="1" aria-label="Next month">›</button></div></div>
     <div class="dctsum"><span><b>${got}</b> of ${toDate} received up to ${shifts.length ? (past ? "month end" : "this shift") : "–"}</span>${shifts.length ? `<span class="${toDate - got ? "bad" : "good"}"><b>${toDate - got}</b> outstanding or not marked</span>` : ""}</div>
     <div class="dctwrap"><table class="dctt"><thead><tr><th class="c" rowspan="2">Code</th><th class="d" rowspan="2">Document</th>${days.map(d => `<th colspan="2" class="${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}">${d}<small>${dn(d)}</small></th>`).join("")}<th class="dd" rowspan="2">Shifts done</th></tr>
     <tr class="sh">${days.map(d => `<th class="${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}">D</th><th class="nt ${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}">N</th>`).join("")}</tr></thead>
     <tbody>${DCT.map(([g, L]) => `<tr class="grp"><td colspan="${n * 2 + 3}">${g}</td></tr>` + L.map(([c, t]) => `<tr><td class="c">${esc(c)}</td><td class="d">${esc(t)}</td>${days.map(d => cell(c, d, "D") + cell(c, d, "N")).join("")}<td class="dd">${days.reduce((k, d) => k + ["D", "N"].filter(s => val(c, d, s) === "✓").length, 0)}</td></tr>`).join("")).join("")}</tbody></table></div>
-    <p class="muted" style="margin:8px 0 0">D = day shift (06:00–18:00) · N = night shift (18:00–06:00)</p></section>`;
+    <p class="muted" style="margin:8px 0 0">D = day shift (06:00–18:00) · N = night shift (18:00–06:00)</p></section>${dctOpen ? dctPanel() : ""}`;
 }
 async function dctClick(b) {
   if (b.dataset.dctpdf) return dctPdf();
-  if (b.dataset.dctm) { const [y, m] = dctYm.split("-").map(Number), d = new Date(y, m - 1 + Number(b.dataset.dctm), 1); dctYm = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; render(); return; }
+  if (b.dataset.dct) { dctOpen = b.dataset.dct; render(); return; }
+  if (b.dataset.dctclose) { dctOpen = ""; render(); return; }
+  if (b.dataset.dctopen) { const f = dctFiles.find(x => x.id === b.dataset.dctopen); if (f) openFile(f.file, "finFiles"); return; }
+  if (b.dataset.dctdel) { const f = dctFiles.find(x => x.id === b.dataset.dctdel); if (!f || !confirm("Remove " + f.name + "?")) return; try { await deleteDoc(doc(db, "fin", f.id)); await deleteDoc(doc(db, "finFiles", f.file)).catch(() => {}); toast("Removed"); } catch (x) { fail(x); } return; }
+  if (b.dataset.dctset !== undefined) { const k = dctOpen, v = b.dataset.dctset; dct = { ...dct, [k]: v }; render();
+    try { await setDoc(doc(db, "fin", "dct-" + dctYm), { kind: "dct", ym: dctYm, cells: { [k]: v }, at: Date.now(), by: myName() || "Office" }, { merge: true }); } catch (x) { fail(x); } return; }
+  if (b.dataset.dctm) { const [y, m] = dctYm.split("-").map(Number), d = new Date(y, m - 1 + Number(b.dataset.dctm), 1); dctYm = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; dctOpen = ""; render(); return; }
   const k = b.dataset.dct, [kc, kd, ks] = k.split("|"), v = DCT_NEXT[dct[k] || (ks === "D" ? dct[kc + "|" + kd] : "") || ""]; dct = { ...dct, [k]: v }; if (!v) delete dct[k]; render();
   try { await setDoc(doc(db, "fin", "dct-" + dctYm), { kind: "dct", ym: dctYm, cells: { [k]: v || "" }, at: Date.now(), by: myName() || "Office" }, { merge: true }); } catch (x) { fail(x); }
 }
@@ -305,6 +338,7 @@ $("main").addEventListener("input", e => { if (view !== "raise" && !Q.input(e.ta
 $("main").addEventListener("change", async e => {
   if (await B.change(e.target)) return;
   if (await Q.change(e.target)) return;
+  if (e.target.dataset.dctup !== undefined) { await dctUpload(e.target); return; }
   if (e.target.id === "quote" && draft) {
     const f = e.target.files[0]; if (!f) return;
     try { draft.file = await readFile(f); $("qName").textContent = f.name; } catch (x) { e.target.value = ""; toast(x.message); }
@@ -342,7 +376,7 @@ $("main").addEventListener("click", async e => {
   const rq = e.target.closest("[data-rq]"); if (rq) { Q.click(rq); return; }
   const bk = e.target.closest("[data-b]"); if (bk) { if (!e.target.closest("select,input,a") || bk.tagName === "BUTTON") B.click(bk); return; }
   const tile = e.target.closest(".tile[data-v], .wl[data-v]"); if (tile) { go(tile.dataset.v); return; }
-  const dc = e.target.closest("[data-dct], [data-dctm], [data-dctpdf]"); if (dc) { dctClick(dc); return; }
+  const dc = e.target.closest("[data-dct], [data-dctm], [data-dctpdf], [data-dctopen], [data-dctdel], [data-dctset]") || (e.target.dataset?.dctclose ? e.target : e.target.closest("button[data-dctclose]")); if (dc) { dctClick(dc); return; }
   if (e.target.closest("[data-work]")) { workOpen = !workOpen; render(); return; }
   const b = e.target.closest("button,[data-open]"); if (!b) return;
   if (b.id === "addLine") { draft.lines.push({ desc: "", qty: 1, price: "" }); render(); return; }
