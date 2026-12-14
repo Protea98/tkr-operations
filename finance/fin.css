@@ -30,3 +30,6 @@
 .band .who button{color:#f2efe8!important;border-color:#5a554b}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#111;color:#fff;padding:10px 16px;border-radius:8px;z-index:40;max-width:90vw;font-size:14px}
 .hist{font-size:13px;color:var(--muted);margin:4px 0 0;padding-left:18px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+.bar input[type=search]{flex:1 1 220px}
+.bar .dt{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}

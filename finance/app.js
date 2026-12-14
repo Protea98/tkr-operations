@@ -91,7 +91,7 @@ function subPos() {
 function tabs() {
   const t = [["raise", "Raise a PO"], ["mine", "My POs"]];
   if (isAppr()) t.push(["approve", `Approvals (${pos.filter(p => p.status === "Raised").length})`]);
-  if (staff()) t.push(["all", "All POs"]);
+  if (staff()) t.push(["all", "All POs"], ["open", `Open POs (${openLists().reduce((n, [, l]) => n + l.length, 0)})`]);
   if (isFin()) t.push(["suppliers", "Suppliers"]);
   if (isAdmin()) t.push(["settings", "Settings"]);
   if (!t.some(x => x[0] === view)) view = "raise";
@@ -117,6 +117,7 @@ function render() {
   else if (view === "mine") m.innerHTML = listView(pos.filter(p => p.uid === user.uid), "My purchase orders", false);
   else if (view === "approve") m.innerHTML = listView(pos.filter(p => p.status === "Raised"), "Waiting for approval", false);
   else if (view === "all") m.innerHTML = listView(pos, "All purchase orders", true);
+  else if (view === "open") m.innerHTML = openView();
   else if (view === "suppliers") m.innerHTML = suppliersView();
   else if (view === "settings") m.innerHTML = settingsView();
 }
@@ -258,16 +259,20 @@ async function nextNumber() {
 }
 
 /* ---------- lists ---------- */
-let filt = { q: "", status: "", cc: "" };
+let filt = { q: "", status: "", cc: "", sup: "", from: "", to: "" };
+const passes = p => (!filt.status || p.status === filt.status) && (!filt.cc || p.costCentre === filt.cc) && (!filt.sup || p.supplier === filt.sup)
+  && (!filt.from || (p.date || "") >= filt.from) && (!filt.to || (p.date || "") <= filt.to)
+  && (!filt.q || [p.no, p.supplier, p.raisedBy, p.machine, p.reason, p.invoiceNo].join(" ").toLowerCase().includes(filt.q.toLowerCase()));
 function listView(list, title, filters) {
-  if (filters) list = list.filter(p => (!filt.status || p.status === filt.status) && (!filt.cc || p.costCentre === filt.cc)
-    && (!filt.q || [p.no, p.supplier, p.raisedBy, p.machine, p.reason, p.invoiceNo].join(" ").toLowerCase().includes(filt.q.toLowerCase())));
+  if (filters) list = list.filter(passes);
   const tot = list.reduce((s, p) => s + (p.total || 0), 0);
   return `<section>
-  <div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">${esc(title)}</h2>${filters ? `<button id="xlsx">Export to Excel</button>` : ""}</div>
+  ${title ? `<div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">${esc(title)}</h2>${filters ? `<button id="xlsx">Export to Excel</button>` : ""}</div>` : ""}
   ${filters ? `<div class="bar"><input type="search" id="fq" placeholder="Search PO, supplier, person, machine" value="${esc(filt.q)}">
     <select id="fs"><option value="">All statuses</option>${[...FLOW, "Rejected"].map(s => `<option ${s === filt.status ? "selected" : ""}>${s}</option>`).join("")}</select>
-    <select id="fc"><option value="">All cost centres</option>${(cfg.costCentres || COST_CENTRES).map(c => `<option ${c === filt.cc ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
+    <select id="fc"><option value="">All cost centres</option>${(cfg.costCentres || COST_CENTRES).map(c => `<option ${c === filt.cc ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+    <select id="fu"><option value="">All suppliers</option>${[...new Set(pos.map(p => p.supplier).filter(Boolean))].sort().map(n => `<option ${n === filt.sup ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>
+    <label class="dt">From <input type="date" id="ff" value="${esc(filt.from)}"></label><label class="dt">To <input type="date" id="ft" value="${esc(filt.to)}"></label></div>
     <p class="muted">${list.length} POs · ${money(tot)} incl. VAT</p>` : ""}
   ${list.length ? `<div class="polist">${list.map(p => `<button type="button" class="po s-${p.status}" data-open="${p.id}">
     <span><b>${esc(p.no)}</b> <span class="st s-${p.status}">${esc(p.status)}</span></span><span class="amt">${money(p.total)}</span>
@@ -276,10 +281,19 @@ function listView(list, title, filters) {
 </section>`;
 }
 $("main").addEventListener("input", e => {
-  if (!["fq", "fs", "fc"].includes(e.target.id)) return;
-  filt = { q: $("fq").value, status: $("fs").value, cc: $("fc").value };
+  if (!["fq", "fs", "fc", "fu", "ff", "ft"].includes(e.target.id)) return;
+  filt = { q: $("fq").value, status: $("fs").value, cc: $("fc").value, sup: $("fu").value, from: $("ff").value, to: $("ft").value };
   const pos0 = e.target.selectionStart; render(); const el = $(e.target.id); el.focus(); if (e.target.id === "fq") el.setSelectionRange(pos0, pos0);
 });
+
+/* ---------- open POs: approved or sent but not yet received in full, and received but not yet invoiced ---------- */
+const openLists = () => [["Approved, not yet received in full", pos.filter(p => p.status === "Approved" || p.status === "Sent")],
+  ["Received, not yet invoiced", pos.filter(p => p.status === "Received")]];
+function openView() {
+  const L = openLists();
+  return `<div class="row" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Open purchase orders</h2><button id="xlsx">Export to Excel</button></div>`
+    + L.map(([t, l]) => `<section style="margin-bottom:18px"><h3>${esc(t)} <span class="muted">· ${l.length} · ${money(l.reduce((s, p) => s + (p.total || 0), 0))}</span></h3>${listView(l, "", false)}</section>`).join("");
+}
 
 /* ---------- one PO ---------- */
 function poView(p) {
@@ -401,7 +415,7 @@ async function poPdf(p) {
 
 /* ---------- Excel ---------- */
 function exportXlsx() {
-  const list = pos.filter(p => (!filt.status || p.status === filt.status) && (!filt.cc || p.costCentre === filt.cc));
+  const list = view === "open" ? openLists().flatMap(([, l]) => l) : pos.filter(passes);
   const rows = list.map(p => ({ "PO number": p.no, Date: fmtD(p.date), "Raised by": p.raisedBy, Supplier: p.supplier, "Cost centre": p.costCentre, Machine: p.machine, Reason: p.reason,
     "Total excl. VAT": p.sub, VAT: p.vat, "Total incl. VAT": p.total, Status: p.status, "Approved by": p.approvedBy || "", "Date sent": fmtD(p.sentDate), "Date received": fmtD(p.receivedDate),
     "Invoice number": p.invoiceNo || "", "Invoice total": p.invoiceTotal ?? "", "Invoice VAT": p.invoiceVat ?? "", "Date paid": fmtD(p.paidDate), "Amount paid": p.paidAmount ?? "", "Payment reference": p.payRef || "" }));
