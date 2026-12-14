@@ -145,7 +145,7 @@ const DCT_NEXT = { "": "✓", "✓": "✗", "✗": "N/A", "N/A": "" };
 let dctYm = new Date().toISOString().slice(0, 7), dct = {}, dctUnsub = null, dctKey = "", dctFiles = [], dctOpen = "";
 /* documents attached per box: per machine for machine documents, one general place for the rest */
 const DCT_MACH = ["JC", "CL", "SERV", "SER JC", "MA", "BR"];
-const DCT_FLEET = [["Rockbreakers", ["TKRH011", "TKRH015", "TKRH017", "TKRH019", "TKRH020", "TKRH021", "TKRH022"]], ["Buses", ["TKR020", "TKR021", "TKR023", "TKR024", "TKR025", "TKR026", "TKR027"]], ["Lowbed", ["TKR06"]], ["Water bowser", ["TKR09"]], ["Bakkies", ["LDV011", "LDV012"]], ["Drill rigs", ["TDR013", "TDR014", "TDR015"]]];
+const DCT_FLEET = [["Rockbreakers", ["TKRH011", "TKRH015", "TKRH017", "TKRH019", "TKRH020", "TKRH021", "TKRH022"]], ["Buses", ["TKR020", "TKR021", "TKR023", "TKR024", "TKR025", "TKR026", "TKR027"]], ["Lowbed", ["TKR06"]], ["Water bowser", ["TKR09"]], ["Bakkies", ["LDV011", "LDV012"]]];
 function dctSub() {
   if (dctKey === dctYm && dctUnsub) return; dctUnsub?.(); dctKey = dctYm; dct = {}; dctFiles = [];
   const u1 = onSnapshot(doc(db, "fin", "dct-" + dctYm), s => { dct = (s.exists() && s.data().cells) || {}; soft(); }, e => console.warn(e));
