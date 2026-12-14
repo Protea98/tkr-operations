@@ -239,6 +239,7 @@ $("main").addEventListener("input", e => {
 $("main").addEventListener("input", e => { if (view !== "raise" && !Q.input(e.target)) B.input(e.target); });
 $("main").addEventListener("change", async e => {
   if (await B.change(e.target)) return;
+  if (await Q.change(e.target)) return;
   if (e.target.id === "quote" && draft) {
     const f = e.target.files[0]; if (!f) return;
     try { draft.file = await readFile(f); $("qName").textContent = f.name; } catch (x) { e.target.value = ""; toast(x.message); }

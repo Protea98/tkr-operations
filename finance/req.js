@@ -24,7 +24,7 @@ const waiting = () => reqs.filter(r => r.status === "Waiting for the manager" &&
 export const counts = () => ({ toApprove: waiting().length, toQuote: reqs.filter(r => QUOTING.includes(r.status)).length, toCheck: reqs.filter(r => r.status === "Quote with finance").length });
 
 const E = s => C.h.esc(s), D = s => C.h.fmtD(s);
-const newDraft = () => ({ name: C.myName(), coy: "", cc: "", supplier: "", need: "", mgr: "", mgrName: "", lines: [{ desc: "", qty: 1, fleet: "" }] });
+const newDraft = () => ({ name: C.myName(), coy: "", cc: "", supplier: "", need: "", mgr: "", mgrName: "", lines: [{ desc: "", qty: 1, fleet: "" }], files: [] });
 
 /* ---------- views ---------- */
 export function view(v) {
@@ -52,6 +52,9 @@ function form() {
   ${d.lines.map((l, i) => `<tr><td><input data-rl="${i}" data-k="desc" value="${E(l.desc)}" maxlength="120"></td><td class="q"><input data-rl="${i}" data-k="qty" type="number" min="0" step="any" inputmode="decimal" value="${E(l.qty)}"></td>
     <td class="p"><input data-rl="${i}" data-k="fleet" value="${E(l.fleet)}" maxlength="20" placeholder="e.g. TKRH020"></td><td><button type="button" class="ghost sm" data-rq="del" data-i="${i}" ${d.lines.length < 2 ? "disabled" : ""} aria-label="Remove line">✕</button></td></tr>`).join("")}
   </tbody></table></div>
+  <h3>Supporting documents</h3>
+  <div class="form"><label class="full">Attach supporting docs or motivation letter<input id="rqFiles" type="file" accept="image/*,application/pdf" multiple></label></div>
+  ${d.files.length ? `<div class="files">${d.files.map((f, i) => `<div class="file"><span>${E(f.name)}</span><button type="button" class="ghost sm" data-rq="fdel" data-i="${i}" aria-label="Remove">✕</button></div>`).join("")}</div>` : ""}
   <div class="row" style="justify-content:space-between;margin-top:10px"><button type="button" data-rq="add">Add a line</button><div class="row"><button type="button" class="ghost" data-rq="clear">Clear</button><button type="button" class="primary" data-rq="send">Send request</button></div></div></section>`;
 }
 function table(L, title, sub) {
@@ -87,6 +90,7 @@ function detail(r) {
   ${r.status === "Declined" ? `<div class="warn">Declined by ${E(r.noBy)}: ${E(r.noNote)}</div>` : ""}
   <div class="kv">${kv.map(([l, x]) => `<div><span>${l}</span><b>${E(x)}</b></div>`).join("")}</div>
   <div class="tbl"><table><thead><tr><th>Description</th><th class="num">Qty</th><th>Machine</th></tr></thead><tbody>${r.lines.map(l => `<tr><td>${E(l.desc)}</td><td class="num">${l.qty}</td><td>${E(l.fleet || "")}</td></tr>`).join("")}</tbody></table></div>
+  ${(r.docs || []).length ? `<h3>Supporting documents</h3><div class="files">${r.docs.map((f, i) => `<div class="file"><span>${E(f.name)}</span><button class="sm" data-rq="dfile" data-i="${i}">Open</button></div>`).join("")}</div>` : ""}
   ${act}
   <h3>History</h3><ul class="hist">${(r.history || []).map(h => `<li>${new Date(h.at).toLocaleString("en-ZA", { dateStyle: "short", timeStyle: "short" })} · ${E(h.what)} · ${E(h.by)}${h.note ? " · " + E(h.note) : ""}</li>`).join("")}</ul></section>`;
 }
@@ -104,6 +108,8 @@ export async function click(b) {
     if (a === "add") draft.lines.push({ desc: "", qty: 1, fleet: "" });
     else if (a === "del") draft.lines.splice(+b.dataset.i, 1);
     else if (a === "clear") draft = newDraft();
+    else if (a === "fdel") draft.files.splice(+b.dataset.i, 1);
+    else if (a === "dfile") return C.h.openFile(r.docs[+b.dataset.i].file, "finFiles");
     else if (a === "open") { open = b.dataset.id; scrollTo(0, 0); }
     else if (a === "back") open = "";
     else if (a === "send") {
@@ -111,8 +117,10 @@ export async function click(b) {
       const mgrName = d.mgr ? C.h.showName(d.mgr) : d.mgrName.trim();
       const miss = [!d.name.trim() && "your name", !d.cc && "what it is for", !mgrName && "your manager", !lines.length && "at least one item with a quantity"].filter(Boolean);
       if (miss.length) { C.h.toast("Fill in " + miss.join(", ") + "."); return; }
-      b.disabled = true; const seq = await nextNo(), no = "REQ-" + String(seq).padStart(4, "0"), now = Date.now();
-      await setDoc(doc(C.db, "req", no), { no, seq, date: C.h.today(), uid: C.user().uid, email: C.email(), name: d.name.trim(), coy: d.coy.trim(), cc: d.cc, supplier: d.supplier.trim(), need: d.need, mgr: d.mgr || "", mgrName,
+      b.disabled = true; const seq = await nextNo(), no = "REQ-" + String(seq).padStart(4, "0"), now = Date.now(), docs = [];
+      for (const [i, f] of d.files.entries()) { const id = `r-${no}-${now}-${i}`;
+        await setDoc(doc(C.db, "finFiles", id), { name: f.name, type: f.type, data: f.data, uid: C.user().uid, owner: "req", mgr: d.mgr || "", at: now }); docs.push({ name: f.name, file: id }); }
+      await setDoc(doc(C.db, "req", no), { no, seq, date: C.h.today(), uid: C.user().uid, email: C.email(), name: d.name.trim(), coy: d.coy.trim(), cc: d.cc, supplier: d.supplier.trim(), need: d.need, mgr: d.mgr || "", mgrName, docs,
         lines: lines.map(l => ({ desc: l.desc.trim(), qty: Number(l.qty), fleet: l.fleet.trim().toUpperCase() })), status: "Waiting for the manager", createdAt: now, history: [{ at: now, by: d.name.trim(), what: "Requested" }] });
       C.lsSet("finName", d.name.trim()); draft = newDraft(); C.h.toast(`${no} sent to ${mgrName} for approval.`); C.go("myreq"); scrollTo(0, document.body.scrollHeight); return;
     }
@@ -139,6 +147,12 @@ export function input(el) {
   if (el.dataset.r) { draft[el.dataset.r] = el.value; return true; }
   if (el.dataset.rl != null) { draft.lines[+el.dataset.rl][el.dataset.k] = el.value; return true; }
   return false;
+}
+/* supporting documents picked on the request form */
+export async function change(el) {
+  if (el.id !== "rqFiles" || !draft) return false;
+  for (const f of el.files) { try { draft.files.push(await C.h.readFile(f)); } catch (x) { C.h.toast(f.name + ": " + x.message); } }
+  el.value = ""; C.render(); return true;
 }
 export const isOpen = () => !!open;
 export function close() { open = ""; }

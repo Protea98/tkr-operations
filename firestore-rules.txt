@@ -278,8 +278,8 @@ service cloud.firestore {
       allow update: if signedIn() && n == 'top';
     }
     match /finFiles/{id} {
-      allow read: if finFinance() || finMgmt() || finBuyer() || finSupArea() != '';
-      allow create: if finFinance() || finBuyer() || finSupArea() != '';
+      allow read: if finFinance() || finMgmt() || finBuyer() || finSupArea() != '' || (signedIn() && resource.data.uid == request.auth.uid) || (signedIn() && myEmail() != '' && resource.data.get('mgr', '') == myEmail());
+      allow create: if finFinance() || finBuyer() || finSupArea() != '' || (signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.owner == 'req');
       allow delete: if finFinance();
     }
   }
