@@ -6,7 +6,8 @@ import { collection, doc, setDoc, getDoc, updateDoc, onSnapshot, query, where, a
 let C = null, reqs = [], unsub = [], key = "", draft = null, open = "", parts = {};
 const $ = id => document.getElementById(id);
 const v = id => ($(id)?.value || "").trim();
-const STEPS = ["Waiting for the manager", "Approved – getting quotations", "PO raised"];
+const STEPS = ["Waiting for the manager", "Approved – getting quotations", "Quote with finance", "Quote approved – raise PO", "PO raised"];
+const QUOTING = ["Approved – getting quotations", "Quote approved – raise PO"];
 export function init(ctx) { C = ctx; }
 export const list = () => reqs;
 /* finance, quotations and management see every request; a manager sees the requests sent to them; everyone sees their own */
@@ -20,7 +21,7 @@ export function subscribe() {
 export function stop() { unsub.forEach(f => f()); unsub = []; key = ""; reqs = []; parts = {}; }
 const mine = r => C.roles.isAll() || (C.email() && r.mgr === C.email());
 const waiting = () => reqs.filter(r => r.status === "Waiting for the manager" && mine(r));
-export const counts = () => ({ toApprove: waiting().length, toQuote: reqs.filter(r => r.status === "Approved – getting quotations").length });
+export const counts = () => ({ toApprove: waiting().length, toQuote: reqs.filter(r => QUOTING.includes(r.status)).length, toCheck: reqs.filter(r => r.status === "Quote with finance").length });
 
 const E = s => C.h.esc(s), D = s => C.h.fmtD(s);
 const newDraft = () => ({ name: C.myName(), coy: "", cc: "", supplier: "", need: "", mgr: "", mgrName: "", lines: [{ desc: "", qty: 1, fleet: "" }] });
@@ -31,7 +32,8 @@ export function view(v) {
   if (v === "req") return form();
   if (v === "myreq") return table(reqs.filter(r => r.uid === C.user().uid), "My requests", "Requests you made on this phone or computer, and where each one is");
   if (v === "reqok") return table(waiting(), "Requests to approve", "Requests from the people who report to you. Approve or decline each one; approved requests go for quotations");
-  if (v === "quotes") return table(reqs.filter(r => r.status === "Approved – getting quotations"), "Get quotations", "Approved requests: get the quotes, attach them and raise the PO");
+  if (v === "quotes") return table(reqs.filter(r => QUOTING.includes(r.status)), "Get quotations", "Approved requests: get the quotes and send the chosen one to finance. Once finance approves the quote, raise the PO");
+  if (v === "qcheck") return table(reqs.filter(r => r.status === "Quote with finance"), "Check quotes", "Check that each quote matches what was requested before the PO is raised");
   return "";
 }
 function form() {
@@ -53,14 +55,14 @@ function form() {
   <div class="row" style="justify-content:space-between;margin-top:10px"><button type="button" data-rq="add">Add a line</button><div class="row"><button type="button" class="ghost" data-rq="clear">Clear</button><button type="button" class="primary" data-rq="send">Send request</button></div></div></section>`;
 }
 function table(L, title, sub) {
-  return `<h2 style="margin:0">${title}</h2><p class="muted" style="margin:4px 0 12px">${sub}</p>` + (L.length ? `<div class="polist">${L.map(r => `<button type="button" class="po ${r.status === "Declined" ? "s-Rejected" : r.status === "PO raised" ? "s-Paid" : r.status.startsWith("Approved") ? "s-Approved" : "s-Raised"}" data-rq="open" data-id="${r.id}">
+  return `<h2 style="margin:0">${title}</h2><p class="muted" style="margin:4px 0 12px">${sub}</p>` + (L.length ? `<div class="polist">${L.map(r => `<button type="button" class="po ${r.status === "Declined" ? "s-Rejected" : r.status === "PO raised" ? "s-Paid" : r.status === "Waiting for the manager" ? "s-Raised" : "s-Approved"}" data-rq="open" data-id="${r.id}">
     <span><b>${E(r.no)}</b> <span class="st">${E(r.status)}</span></span><span class="amt">${r.lines.length} item${r.lines.length > 1 ? "s" : ""}</span>
     <span class="meta">${E(r.name)} · ${E(r.cc)} · ${E(r.lines.map(l => l.desc).join(", ").slice(0, 80))}</span><span class="meta">${D(r.date)}</span></button>`).join("")}</div>` : `<div class="empty card"><b>Nothing here</b></div>`);
 }
 function detail(r) {
   const R = C.roles, at = STEPS.indexOf(r.status);
   const steps = r.status === "Declined" ? `<span class="done">Sent</span><span class="now" style="color:var(--bad);border-color:var(--bad)">Declined</span>` : STEPS.map((s, i) => `<span class="${i < at ? "done" : i === at ? "now" : ""}">${s}</span>`).join("");
-  const kv = [["Date", D(r.date)], ["Requested by", r.name + (r.coy ? ` (Coy ${r.coy})` : "")], ["Manager", r.mgrName], ["For", r.cc], ["Needed by", D(r.need)], ["Preferred supplier", r.supplier], ["Approved by", r.okBy ? `${r.okBy}, ${D(r.okDate)}` : ""], ["PO", r.poNo]].filter(x => x[1]);
+  const kv = [["Date", D(r.date)], ["Requested by", r.name + (r.coy ? ` (Coy ${r.coy})` : "")], ["Manager", r.mgrName], ["For", r.cc], ["Needed by", D(r.need)], ["Preferred supplier", r.supplier], ["Approved by", r.okBy ? `${r.okBy}, ${D(r.okDate)}` : ""], ["Quote checked by", r.qOkBy ? `${r.qOkBy}, ${D(r.qOkDate)}` : ""], ["PO", r.poNo]].filter(x => x[1]);
   let act = "";
   if (r.status === "Waiting for the manager" && mine(r) && !(C.email() && r.email === C.email() && !R.isAdmin())) act = `<div class="act"><h3 style="margin-top:0">Manager</h3><div class="form"><label class="full">Comment (needed when declining)<input id="rqNote" maxlength="200"></label></div>
     <div class="row" style="justify-content:flex-end"><button class="danger" data-rq="no">Decline</button><button class="primary" data-rq="ok">Approve</button></div></div>`;
@@ -68,7 +70,18 @@ function detail(r) {
     ${(r.quotes || []).length ? `<div class="files">${r.quotes.map((q, i) => `<div class="file"><span>${E(q.supplier)} · ${C.h.money(q.total)}</span><button class="sm" data-rq="qfile" data-i="${i}">${E(q.name)}</button></div>`).join("")}</div>` : `<p class="muted">No quotations attached yet.</p>`}
     <div class="form" style="margin-top:10px"><label>Supplier<input id="qSup" maxlength="80" list="qSupL"></label><datalist id="qSupL">${C.suppliers().map(s => `<option value="${E(s.name)}">`).join("")}</datalist>
     <label>Quote total incl. VAT<input id="qTot" type="number" step="0.01" inputmode="decimal"></label><label>Quotation (photo or PDF)<input id="qFile" type="file" accept="image/*,application/pdf"></label></div>
-    <div class="row" style="justify-content:space-between;margin-top:10px"><button data-rq="qadd">Attach quotation</button>${(r.quotes || []).length ? `<button class="primary" data-rq="po">Raise the PO from this request</button>` : ""}</div></div>`;
+    ${r.backNote ? `<div class="warn">Finance sent it back: ${E(r.backNote)}</div>` : ""}
+    <div class="row" style="justify-content:space-between;margin-top:10px"><button data-rq="qadd">Attach quotation</button>${(r.quotes || []).length ? `<div class="row"><label class="dt">Quote to use <select id="qPick">${r.quotes.map((q, i) => `<option value="${i}">${E(q.supplier)} · ${C.h.money(q.total)}</option>`).join("")}</select></label><button class="primary" data-rq="tofin">Send to finance to check</button></div>` : ""}</div></div>`;
+  const q = (r.quotes || [])[r.pick ?? -1];
+  if (r.status === "Quote with finance" && R.isFin()) act = `<div class="act"><h3 style="margin-top:0">Check the quote</h3>
+    <p class="muted">Compare the quote with the items requested above: same items, quantities and machine, and a fair price.</p>
+    ${q ? `<div class="file"><span><b>Chosen:</b> ${E(q.supplier)} · ${C.h.money(q.total)} incl. VAT</span><button class="sm" data-rq="qfile" data-i="${r.pick}">Open the quote</button></div>` : ""}
+    ${(r.quotes || []).length > 1 ? `<p class="muted" style="margin-top:8px">Other quotes: ${r.quotes.filter((_, i) => i !== r.pick).map(x => `${E(x.supplier)} ${C.h.money(x.total)}`).join(", ")}</p>` : ""}
+    <div class="form" style="margin-top:10px"><label class="full">Comment (needed when sending back)<input id="rqNote" maxlength="200"></label></div>
+    <div class="row" style="justify-content:flex-end"><button class="danger" data-rq="qback">Send back</button><button class="primary" data-rq="qok">Quote is right</button></div></div>`;
+  if (r.status === "Quote approved – raise PO" && (R.isBuy() || R.isFin())) act = `<div class="act"><h3 style="margin-top:0">Raise the PO</h3>
+    ${q ? `<div class="file"><span>Approved quote: ${E(q.supplier)} · ${C.h.money(q.total)}${r.qOkBy ? ` (checked by ${E(r.qOkBy)})` : ""}</span><button class="sm" data-rq="qfile" data-i="${r.pick}">Open the quote</button></div>` : ""}
+    <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="primary" data-rq="po">Raise the PO from this request</button></div></div>`;
   return `<section class="card"><div class="row" style="justify-content:space-between"><button class="ghost sm" data-rq="back">‹ Back to the list</button><button data-rq="pdf">Requisition as PDF</button></div>
   <h2 style="margin-top:10px">${E(r.no)} <span class="st">${E(r.status)}</span></h2><div class="steps">${steps}</div>
   ${r.status === "Declined" ? `<div class="warn">Declined by ${E(r.noBy)}: ${E(r.noNote)}</div>` : ""}
@@ -101,7 +114,7 @@ export async function click(b) {
       b.disabled = true; const seq = await nextNo(), no = "REQ-" + String(seq).padStart(4, "0"), now = Date.now();
       await setDoc(doc(C.db, "req", no), { no, seq, date: C.h.today(), uid: C.user().uid, email: C.email(), name: d.name.trim(), coy: d.coy.trim(), cc: d.cc, supplier: d.supplier.trim(), need: d.need, mgr: d.mgr || "", mgrName,
         lines: lines.map(l => ({ desc: l.desc.trim(), qty: Number(l.qty), fleet: l.fleet.trim().toUpperCase() })), status: "Waiting for the manager", createdAt: now, history: [{ at: now, by: d.name.trim(), what: "Requested" }] });
-      C.lsSet("finName", d.name.trim()); draft = newDraft(); C.h.toast(`${no} sent to ${mgrName} for approval.`); C.go("myreq"); return;
+      C.lsSet("finName", d.name.trim()); draft = newDraft(); C.h.toast(`${no} sent to ${mgrName} for approval.`); C.go("myreq"); scrollTo(0, document.body.scrollHeight); return;
     }
     else if (a === "ok") { await updateDoc(doc(C.db, "req", r.id), { status: "Approved – getting quotations", okBy: C.myName() || r.mgrName || "Manager", okDate: C.h.today(), history: hist("Approved", v("rqNote")) }); C.h.toast("Approved – sent for quotations"); }
     else if (a === "no") { if (!v("rqNote")) { C.h.toast("Write why it is declined."); return; } await updateDoc(doc(C.db, "req", r.id), { status: "Declined", noBy: C.myName() || r.mgrName || "Manager", noNote: v("rqNote"), history: hist("Declined", v("rqNote")) }); C.h.toast("Declined"); }
@@ -112,7 +125,10 @@ export async function click(b) {
       await updateDoc(doc(C.db, "req", r.id), { quotes: arrayUnion({ supplier: v("qSup"), total: Math.round(Number(v("qTot")) * 100) / 100, name: file.name, file: id }), history: hist("Quotation from " + v("qSup")) }); C.h.toast("Quotation attached");
     }
     else if (a === "qfile") return C.h.openFile(r.quotes[+b.dataset.i].file, "finFiles");
-    else if (a === "po") { const q = [...(r.quotes || [])].sort((x, y) => x.total - y.total)[0];
+    else if (a === "tofin") { const pick = +($("qPick")?.value || 0); await updateDoc(doc(C.db, "req", r.id), { status: "Quote with finance", pick, backNote: "", history: hist("Quote from " + r.quotes[pick].supplier + " sent to finance to check") }); C.h.toast("Sent to finance to check the quote"); }
+    else if (a === "qok") { await updateDoc(doc(C.db, "req", r.id), { status: "Quote approved – raise PO", qOkBy: C.myName() || "Finance", qOkDate: C.h.today(), history: hist("Quote checked and approved", v("rqNote")) }); C.h.toast("Quote approved – the PO can be raised"); }
+    else if (a === "qback") { if (!v("rqNote")) { C.h.toast("Write what is wrong with the quote."); return; } await updateDoc(doc(C.db, "req", r.id), { status: "Approved – getting quotations", backNote: v("rqNote"), history: hist("Quote sent back", v("rqNote")) }); C.h.toast("Sent back"); }
+    else if (a === "po") { const q = (r.quotes || [])[r.pick ?? 0];
       return C.startPo({ req: r, supplier: q?.supplier || r.supplier, quoteFile: q?.file || "", quoteName: q?.name || "" }); }
     else if (a === "pdf") return pdf(r);
   } catch (e) { b.disabled = false; e?.code ? C.h.fail(e) : C.h.toast(e.message || String(e)); return; }

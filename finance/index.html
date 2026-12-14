@@ -18,7 +18,7 @@
 <div class="band"><div class="in">
   <a href="../" class="logolink" aria-label="TKR home"><img class="logo" src="../icons/logo-96.png" alt="TKR Operations"></a>
   <div><h1>Finance</h1><div class="sub">TKR Operations · Tharisa</div></div>
-  <div class="who"><span id="who"></span><button id="signBtn" class="ghost sm">Finance sign in</button></div>
+  <div class="who"><span id="who"></span><button id="signBtn" class="ghost sm">Office login</button></div>
 </div></div>
 
 <div class="wrap">
@@ -35,6 +35,15 @@
     <label style="margin-top:10px">Password<input id="sPass" type="password" autocomplete="current-password" required></label>
     <p class="flag" id="sErr" role="status"></p>
     <div class="acts"><button type="button" class="ghost" id="sCancel">Cancel</button><button class="primary">Sign in</button></div>
+  </form>
+</div>
+<div class="scrim" id="officeDlg" hidden>
+  <form class="panel" id="officeForm" style="max-width:420px">
+    <h2>Office login</h2>
+    <p class="muted">For finance, managers, quotations, payroll and reports. For now anyone can log in with their name.</p>
+    <label>Your name<input id="oName" autocomplete="name" maxlength="60" required></label>
+    <p class="flag" id="oErr" role="status"></p>
+    <div class="acts"><button type="button" class="ghost" id="oPass">Username and password</button><button type="button" class="ghost" id="oCancel">Cancel</button><button class="primary">Log in</button></div>
   </form>
 </div>
 <div id="modal"></div>

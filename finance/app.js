@@ -47,7 +47,10 @@ let user = null, email = "", cfg = { approvers: [], finance: [], vatRate: 15 }, 
 let unsubs = [], draft = null;
 const isAdmin = () => ADMINS.includes(email);
 /* open for exploring: until an admin closes it in Settings, everyone sees and can use every part of Finance without signing in */
-const X = () => cfg.explore !== false;
+/* the landing page is the material request; everything else is behind the office login (for now any name gets in) */
+let office = lsGet("finOffice") || "";
+const inOffice = () => !!office || !!(user && !user.isAnonymous);
+const X = () => inOffice() && cfg.explore !== false;
 const isFin = () => isAdmin() || X() || (!!email && (cfg.finance || []).includes(email));
 const isAppr = () => isAdmin() || X() || (!!email && (cfg.approvers || []).includes(email));
 const inList = k => !!email && (cfg[k] || []).includes(email);
@@ -60,20 +63,23 @@ const isPay = () => isAdmin() || X() || inList("payroll");
 const isClock = () => isAdmin() || X() || inList("clockings");
 const staff = () => isFin() || isAppr() || isMgmt();
 const vatRate = () => Number(cfg.vatRate ?? 15);
-const myName = () => user && !user.isAnonymous ? showName(email) : (lsGet("finName") || "");
+const myName = () => office || (user && !user.isAnonymous ? showName(email) : (lsGet("finName") || ""));
 
 /* ---------- sign in ---------- */
 onAuthStateChanged(auth, async u => {
   if (!u) { try { await signInAnonymously(auth); } catch { net("Can't connect. Open Finance with signal."); } return; }
   user = u; email = (u.email || "").toLowerCase();
-  $("who").textContent = u.isAnonymous ? "" : showName(email);
-  $("signBtn").textContent = u.isAnonymous ? "Finance sign in" : "Sign out";
-  start();
+  head(); start();
 });
+function head() { $("who").textContent = office || (user && !user.isAnonymous ? showName(email) : ""); $("signBtn").textContent = inOffice() ? "Log out" : "Office login"; }
 $("signBtn").onclick = async () => {
-  if (user && !user.isAnonymous) { await signOut(auth); view = "home"; return; }
-  $("sErr").textContent = ""; $("signDlg").hidden = false; $("sEmail").focus();
+  if (inOffice()) { office = ""; lsSet("finOffice", ""); if (user && !user.isAnonymous) { await signOut(auth); } view = "home"; head(); B.subscribe(); Q.subscribe(); subPos(); render(); return; }
+  $("oErr").textContent = ""; $("officeDlg").hidden = false; $("oName").value = lsGet("finName") || ""; $("oName").focus();
 };
+$("oCancel").onclick = () => $("officeDlg").hidden = true;
+$("oPass").onclick = () => { $("officeDlg").hidden = true; $("sErr").textContent = ""; $("signDlg").hidden = false; $("sEmail").focus(); };
+$("officeForm").onsubmit = e => { e.preventDefault(); const n = $("oName").value.trim(); if (!n) { $("oErr").textContent = "Type your name."; return; }
+  office = n; lsSet("finOffice", n); lsSet("finName", n); $("officeDlg").hidden = true; view = "home"; head(); subPos(); B.subscribe(); Q.subscribe(); render(); toast("Welcome, " + n); };
 $("sCancel").onclick = () => $("signDlg").hidden = true;
 $("signForm").onsubmit = async e => {
   e.preventDefault(); $("sErr").textContent = "";
@@ -111,6 +117,7 @@ function subPos() {
 const TILES = () => [
   ["req", "Request material", "Ask for what you need – finance approves it", true, '<path d="M9 2h6v4H9zM6 4h12v18H6z"/><path d="M9 11h6M9 15h6"/>'],
   ["myreq", "My requests", "Follow the requests you made", true, '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'],
+  ["qcheck", "Check quotes", "Quotes to check against what was requested", isFin(), '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11l2 2 4-4"/>', Q.counts().toCheck],
   ["reqok", "Approve requests", "Requests from the people who report to you", isReqMgr(), '<path d="M20 6L9 17l-5-5"/>', Q.counts().toApprove],
   ["quotes", "Get quotations", "Approved requests: quotes, then the PO", isBuy() || isFin(), '<path d="M4 4h16v12H5.2L4 17.2z"/><path d="M8 9h8M8 12h5"/>', Q.counts().toQuote],
   ["raise", "Raise a PO", "Order with the supplier's quote", isBuy() || isFin(), '<path d="M12 5v14M5 12h14"/>'],
@@ -137,6 +144,7 @@ function homeView() {
     ${X() ? `<p class="info" style="margin-top:14px">Open for exploring: everyone can see and use every part of Finance without signing in. Muneer or Amogelang closes it under Settings when Finance starts for real.</p>` : user.isAnonymous ? `<p class="muted" style="margin-top:14px">Finance, approvers and managers: tap Finance sign in at the top.</p>` : ""}`;
 }
 function tabs() {
+  if (!inOffice()) { $("tabs").innerHTML = ""; return; }
   if (view !== "home" && !TILES().some(t => t[0] === view)) view = "home";
   const t = TILES().find(x => x[0] === view);
   $("tabs").innerHTML = view === "home" ? "" : `<button type="button" class="ghost sm" data-v="home">‹ Finance home</button>`;
@@ -165,8 +173,9 @@ function render() {
   if (!user) return;
   tabs();
   const m = $("main");
+  if (!inOffice()) { m.innerHTML = Q.isOpen() ? Q.view("myreq") : Q.view("req") + `<div style="margin-top:22px">${Q.view("myreq")}</div>`; return; }
   if (openPo) { m.innerHTML = poView(openPo); return; }
-  if (["req", "myreq", "reqok", "quotes"].includes(view)) { m.innerHTML = Q.view(view); return; }
+  if (["req", "myreq", "reqok", "quotes", "qcheck"].includes(view)) { m.innerHTML = Q.view(view); return; }
   if (view === "home") m.innerHTML = homeView();
   else if (view === "raise") m.innerHTML = raiseView();
   else if (view === "mine") m.innerHTML = listView(pos.filter(p => p.uid === user.uid), "My purchase orders", false);
