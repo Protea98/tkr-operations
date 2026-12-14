@@ -6,6 +6,8 @@ import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc,
   onSnapshot, query, where, arrayUnion, arrayRemove,
 } from "../lib/firebase.js";
+import * as B from "./books.js";
+import { spConfigured, spInit, spReady, spWho, spSignIn, spUpload } from "../lib/sharepoint.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyALzOBLObrONGVD1bS0Tz02aNKhQ40TRoI", authDomain: "tkr-operations-app.firebaseapp.com", projectId: "tkr-operations-app",
@@ -40,12 +42,18 @@ function toast(m) { const t = $("toast"); t.textContent = m; t.hidden = false; c
 function fail(e) { console.warn(e); toast(e?.code === "permission-denied" ? "You are not allowed to do that. Ask admin." : "Not saved: " + (e?.message || "try again")); }
 
 /* ---------- state ---------- */
-let user = null, email = "", cfg = { approvers: [], finance: [], vatRate: 15 }, suppliers = [], pos = [], view = "raise", openPo = null;
+let user = null, email = "", cfg = { approvers: [], finance: [], vatRate: 15 }, suppliers = [], pos = [], view = "home", openPo = null;
 let unsubs = [], draft = null;
 const isAdmin = () => ADMINS.includes(email);
 const isFin = () => isAdmin() || (!!email && (cfg.finance || []).includes(email));
 const isAppr = () => isAdmin() || (!!email && (cfg.approvers || []).includes(email));
-const staff = () => isFin() || isAppr();
+const inList = k => !!email && (cfg[k] || []).includes(email);
+const isMgmt = () => isAdmin() || inList("management");
+const isSup = () => inList("supervisors") && !!supArea();
+const supArea = () => (cfg.supArea || {})[email] || "";
+const isPay = () => isAdmin() || inList("payroll");
+const isClock = () => isAdmin() || inList("clockings");
+const staff = () => isFin() || isAppr() || isMgmt();
 const vatRate = () => Number(cfg.vatRate ?? 15);
 const myName = () => user && !user.isAnonymous ? showName(email) : (lsGet("finName") || "");
 
@@ -58,7 +66,7 @@ onAuthStateChanged(auth, async u => {
   start();
 });
 $("signBtn").onclick = async () => {
-  if (user && !user.isAnonymous) { await signOut(auth); view = "raise"; return; }
+  if (user && !user.isAnonymous) { await signOut(auth); view = "home"; return; }
   $("sErr").textContent = ""; $("signDlg").hidden = false; $("sEmail").focus();
 };
 $("sCancel").onclick = () => $("signDlg").hidden = true;
@@ -71,9 +79,14 @@ function net(m) { $("net").textContent = m; $("net").hidden = !m; }
 addEventListener("online", () => net("")); addEventListener("offline", () => net("No signal. You can look at POs; raising and changing POs needs signal."));
 
 /* ---------- live data ---------- */
+let spCfg = null;
+const SP = { configured: () => spConfigured(spCfg), ready: () => spReady(), who: () => spWho(), signIn: () => spSignIn(), upload: (f, n, b) => spUpload(f, n, b) };
 function start() {
-  unsubs.forEach(f => f()); unsubs = []; pos = [];
-  unsubs.push(onSnapshot(doc(db, "config", "finance"), s => { cfg = { approvers: [], finance: [], vatRate: 15, ...(s.exists() ? s.data() : {}) }; subPos(); soft(); }, () => {}));
+  unsubs.forEach(f => f()); unsubs = []; pos = []; B.stop();
+  B.init({ db, roles: { isAdmin, isFin, isAppr, isMgmt, isSup, isPay, isClock, supArea }, cfg: () => cfg, pos: () => pos, suppliers: () => suppliers, user: () => user,
+    myName, vatRate, COST_CENTRES, soft, render: () => render(), sp: SP, h: { esc, money, fmtD, today, toast, fail, readFile, openFile, loadLib } });
+  if (!user.isAnonymous) getDoc(doc(db, "fcSettings", "sharepoint")).then(async s => { spCfg = s.exists() ? s.data() : null; if (spConfigured(spCfg)) { try { await spInit(spCfg); } catch (e) { console.warn(e); } } }).catch(() => {});
+  unsubs.push(onSnapshot(doc(db, "config", "finance"), s => { cfg = { approvers: [], finance: [], vatRate: 15, ...(s.exists() ? s.data() : {}) }; subPos(); B.subscribe(); soft(); }, () => {}));
   unsubs.push(onSnapshot(collection(db, "poSuppliers"), s => { suppliers = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name)); soft(); }, () => {}));
   subPos(); render();
 }
@@ -87,17 +100,38 @@ function subPos() {
   unsubs.push(() => { posUnsub && posUnsub(); posUnsub = null; posKey = ""; });
 }
 
-/* ---------- tabs ---------- */
-function tabs() {
-  const t = [["raise", "Raise a PO"], ["mine", "My POs"]];
-  if (isAppr()) t.push(["approve", `Approvals (${pos.filter(p => p.status === "Raised").length})`]);
-  if (staff()) t.push(["all", "All POs"], ["open", `Open POs (${openLists().reduce((n, [, l]) => n + l.length, 0)})`]);
-  if (isFin()) t.push(["suppliers", "Suppliers"]);
-  if (isAdmin()) t.push(["settings", "Settings"]);
-  if (!t.some(x => x[0] === view)) view = "raise";
-  $("tabs").innerHTML = t.map(([k, l]) => `<button role="tab" data-v="${k}" aria-selected="${k === view}">${esc(l)}</button>`).join("");
+/* ---------- home: one tile per job, only the jobs this person may do ---------- */
+const TILES = () => [
+  ["raise", "Raise a PO", "Order something, with the supplier's quote", true, '<path d="M12 5v14M5 12h14"/>'],
+  ["mine", "My POs", "Follow the POs you raised", true, '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'],
+  ["approve", "Approve POs", "POs waiting for approval", isAppr(), '<path d="M20 6L9 17l-5-5"/>', pos.filter(p => p.status === "Raised").length],
+  ["all", "All POs", "Every PO, with filters and Excel", staff(), '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>'],
+  ["open", "Open POs", "Not yet received, or not yet invoiced", staff(), '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', openLists().reduce((n, [, l]) => n + l.length, 0)],
+  ["inv", "Supplier invoices", "Capture invoices and see what is owed", isFin() || isMgmt() || isSup(), '<path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6M9 13h6M9 17h6"/>'],
+  ["pay", "Payments", "Payments with reference and proof of payment", isFin() || isMgmt() || isSup(), '<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/>', (isFin() && B.counts().noPop) || 0],
+  ["bank", "Bank statements", "Upload and match to invoices", isFin() || isMgmt(), '<path d="M3 10l9-6 9 6M5 10v8M19 10v8M9 10v8M15 10v8M3 20h18"/>', (isFin() && B.counts().unalloc) || 0],
+  ["stmt", "Supplier statements", "Reconcile a supplier's statement", isFin() || isMgmt(), '<path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/>'],
+  ["tinv", "Tharisa invoices", "Our invoices to Tharisa and money received", isFin() || isMgmt(), '<path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h8M8 17h4"/>'],
+  ["vat", "VAT", "VAT payable for the month and VAT mistakes", isFin() || isMgmt(), '<path d="M19 5L5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>'],
+  ["reports", "Reports", "Spend, age analysis, monthly, trial balance, ledger", isFin() || isMgmt(), '<path d="M3 3v18h18"/><path d="M7 15l4-4 3 3 5-6"/>'],
+  ["clock", "Clockings", "Hours worked per employee", isClock(), '<circle cx="12" cy="12" r="9"/><path d="M12 7v5h4"/>'],
+  ["payroll", "Payroll and payslips", "PAYE, UIF and SDL, payslips", isPay(), '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 8h5M16 12h5"/>'],
+  ["assets", "Asset register", "Company assets, cost and location", isFin() || isMgmt(), '<path d="M21 16V8l-9-5-9 5v8l9 5z"/><path d="M3.3 7L12 12l8.7-5M12 22V12"/>'],
+  ["suppliers", "Suppliers", "The supplier list", isFin(), '<path d="M3 21h18M5 21V7l7-4 7 4v14"/><path d="M9 21v-6h6v6"/>'],
+  ["settings", "Settings", "People, VAT, accounts, tax tables, backup", isAdmin(), '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'],
+].filter(t => t[3]);
+function homeView() {
+  return `<div class="tiles">${TILES().map(([k, t, d, , ic, n]) => `<button type="button" class="tile" data-v="${k}"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic}</svg></span>
+    <span><b>${esc(t)}${n ? ` <span class="cnt">${n}</span>` : ""}</b><small>${esc(d)}</small></span></button>`).join("")}</div>
+    ${user.isAnonymous ? `<p class="muted" style="margin-top:14px">Finance, approvers and managers: tap Finance sign in at the top.</p>` : ""}`;
 }
-$("tabs").onclick = e => { const b = e.target.closest("[data-v]"); if (b) { view = b.dataset.v; openPo = null; render(); } };
+function tabs() {
+  if (view !== "home" && !TILES().some(t => t[0] === view)) view = "home";
+  const t = TILES().find(x => x[0] === view);
+  $("tabs").innerHTML = view === "home" ? "" : `<button type="button" class="ghost sm" data-v="home">‹ Finance home</button>`;
+}
+$("tabs").onclick = e => { const b = e.target.closest("[data-v]"); if (b) go(b.dataset.v); };
+function go(v) { view = v; openPo = null; render(); scrollTo(0, 0); }
 
 let held = false;
 /* Live updates must not wipe what someone is typing: wait until they leave the field. */
@@ -113,13 +147,15 @@ function render() {
   tabs();
   const m = $("main");
   if (openPo) { m.innerHTML = poView(openPo); return; }
-  if (view === "raise") m.innerHTML = raiseView();
+  if (view === "home") m.innerHTML = homeView();
+  else if (view === "raise") m.innerHTML = raiseView();
   else if (view === "mine") m.innerHTML = listView(pos.filter(p => p.uid === user.uid), "My purchase orders", false);
   else if (view === "approve") m.innerHTML = listView(pos.filter(p => p.status === "Raised"), "Waiting for approval", false);
   else if (view === "all") m.innerHTML = listView(pos, "All purchase orders", true);
   else if (view === "open") m.innerHTML = openView();
   else if (view === "suppliers") m.innerHTML = suppliersView();
   else if (view === "settings") m.innerHTML = settingsView();
+  else m.innerHTML = B.view(view);
 }
 
 /* ---------- raise a PO ---------- */
@@ -170,7 +206,9 @@ $("main").addEventListener("input", e => {
     $("totals").innerHTML = totalsHtml(sums(draft.lines));
   }
 });
+$("main").addEventListener("input", e => { if (view !== "raise") B.input(e.target); });
 $("main").addEventListener("change", async e => {
+  if (await B.change(e.target)) return;
   if (e.target.id === "quote" && draft) {
     const f = e.target.files[0]; if (!f) return;
     try { draft.file = await readFile(f); $("qName").textContent = f.name; } catch (x) { e.target.value = ""; toast(x.message); }
@@ -205,6 +243,8 @@ async function saveFile(poId, kind, file, onPo = true) {
 }
 
 $("main").addEventListener("click", async e => {
+  const bk = e.target.closest("[data-b]"); if (bk) { if (!e.target.closest("select,input,a") || bk.tagName === "BUTTON") B.click(bk); return; }
+  const tile = e.target.closest(".tile[data-v]"); if (tile) { go(tile.dataset.v); return; }
   const b = e.target.closest("button,[data-open]"); if (!b) return;
   if (b.id === "addLine") { draft.lines.push({ desc: "", qty: 1, price: "" }); render(); return; }
   if (b.dataset.del != null) { draft.lines.splice(+b.dataset.del, 1); render(); return; }
@@ -221,6 +261,9 @@ $("main").addEventListener("click", async e => {
   if (b.id === "addUser") return addUser();
   if (b.dataset.rmuser) { const [lvl, em] = b.dataset.rmuser.split("|"); setDoc(doc(db, "config", "finance"), { [lvl]: arrayRemove(em) }, { merge: true }).catch(fail); return; }
   if (b.id === "saveSet") return saveSettings();
+  if (b.id === "saveTax") return saveTax();
+  if (b.id === "addAcc") return addAcc();
+  if (b.dataset.rmacc) { const accs = (cfg.accounts && cfg.accounts.length ? cfg.accounts : B.ACCOUNTS).filter(a => a.code !== b.dataset.rmacc); setDoc(doc(db, "config", "finance"), { accounts: accs }, { merge: true }).catch(fail); return; }
 });
 
 async function submitPo(btn) {
@@ -335,7 +378,7 @@ function actions(p) {
   const s = p.status, f = (id, l, type = "text", v = "") => `<label>${l}<input id="${id}" type="${type}" value="${esc(v)}" ${type === "number" ? 'step="0.01" inputmode="decimal"' : ""}></label>`;
   const up = (k, l) => `<label>${l}<input type="file" accept="image/*,application/pdf" data-upload="${k}"></label>`;
   if (s === "Raised" && isAppr() && p.raisedEmail === email && email && !isAdmin()) return `<div class="act muted">Another approver must approve a PO you raised.</div>`;
-  if (s === "Raised" && isAppr()) return `<div class="act"><h3 style="margin-top:0">Approve</h3><div class="form">${f("aNote", "Comment (needed when rejecting)")}</div>
+  if (s === "Raised" && isAppr()) return `<div class="act"><h3 style="margin-top:0">Approve</h3>${cfg.secondAbove != null && p.total > cfg.secondAbove ? `<p class="muted">Over ${money(cfg.secondAbove)}: two approvers must approve.${(p.approvals || []).length ? ` Approved by ${esc(p.approvals[0].by)} so far.` : ""}</p>` : ""}<div class="form">${f("aNote", "Comment (needed when rejecting)")}</div>
     <div class="row" style="justify-content:flex-end"><button class="danger" data-act="reject">Reject</button><button class="primary" data-act="approve">Approve</button></div></div>`;
   if (!isFin()) return "";
   if (s === "Approved") return `<div class="act"><h3 style="margin-top:0">Send to supplier</h3><div class="form">${f("sDate", "Date sent", "date", today())}</div>
@@ -352,7 +395,12 @@ function actions(p) {
 async function act(a, btn) {
   const p = openPo, by = myName(), v = id => ($(id)?.value || "").trim(), now = Date.now();
   let upd = {}, what = "", note = "";
-  if (a === "approve") { upd = { status: "Approved", approvedBy: by, approvedDate: today() }; what = "Approved"; note = v("aNote"); }
+  if (a === "approve") { const ap = p.approvals || [], need2 = cfg.secondAbove != null && p.total > cfg.secondAbove;
+    if (email && ap.some(x => x.email === email)) { toast("You approved it already. A second approver must approve it too."); return; }
+    const rec = [...ap, { by, email, date: today() }];
+    if (need2 && !ap.length) { upd = { approvals: rec }; what = "First approval (a second approver is needed)"; }
+    else { upd = { status: "Approved", approvedBy: rec.map(x => x.by).join(" and "), approvedDate: today(), approvals: rec }; what = "Approved"; }
+    note = v("aNote"); }
   else if (a === "reject") { if (!v("aNote")) { toast("Write why it is rejected."); return; } upd = { status: "Rejected", rejectedBy: by, rejectNote: v("aNote") }; what = "Rejected"; note = v("aNote"); }
   else if (a === "sent") { upd = { status: "Sent", sentDate: v("sDate") }; what = "Sent to supplier"; }
   else if (a === "part") { upd = { receivedDate: v("rDate"), receivedPart: true }; what = "Received in part"; note = v("rNote"); }
@@ -366,12 +414,13 @@ async function act(a, btn) {
     upd = { status: "Paid", paidDate: v("pDate"), paidAmount: r2(v("pAmt")), payRef: v("pRef") }; what = "Paid, ref " + v("pRef");
   } else if (a === "close") { upd = { status: "Closed" }; what = "Closed"; }
   btn.disabled = true;
-  try { await updateDoc(doc(db, "po", p.id), { ...upd, history: arrayUnion({ at: now, by, what, note }) }); toast(what); }
+  try { await updateDoc(doc(db, "po", p.id), { ...upd, history: arrayUnion({ at: now, by, what, note }) }); toast(what);
+    if (a === "invoiced" || a === "paid") { const q = { ...p, ...upd }; if (a === "invoiced") await setDoc(doc(db, "fin", "inv-" + p.id), { ...B.poInvoice(q), at: now, by }, { merge: true }); else await setDoc(doc(db, "fin", "pay-" + p.id), { ...B.poPayment(q), at: now, by }, { merge: true }); } }
   catch (x) { fail(x); btn.disabled = false; }
 }
-async function openFile(id) {
+async function openFile(id, col = "poFiles") {
   try {
-    const s = await getDoc(doc(db, "poFiles", id)); if (!s.exists()) { toast("File not found."); return; }
+    const s = await getDoc(doc(db, col, id)); if (!s.exists()) { toast("File not found."); return; }
     const f = s.data(), bin = atob(f.data.split(",")[1]), u8 = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
     window.open(URL.createObjectURL(new Blob([u8], { type: f.type })), "_blank");
@@ -446,16 +495,32 @@ async function addSupplier() {
 }
 
 /* ---------- settings (admins) ---------- */
+const LEVELS = [["approvers", "Approvers", "Approve or reject POs"], ["finance", "Finance", "Invoices, payments, bank and supplier statements, VAT, suppliers"],
+  ["supervisors", "Supervisors", "Upload supplier invoices and proof of payment for their own area"], ["management", "Management", "See all reports and export them"],
+  ["clockings", "Clockings", "Capture clockings only"], ["payroll", "Payroll", "Run payroll and issue payslips only"]];
 function settingsView() {
-  const ppl = (lvl, l) => `<h3>${l}</h3>${(cfg[lvl] || []).length ? `<div class="files">${cfg[lvl].map(em => `<div class="file"><span>${esc(showName(em))}</span><button class="ghost sm" data-rmuser="${lvl}|${esc(em)}">Remove</button></div>`).join("")}</div>` : `<p class="muted">Nobody yet. Admins can do everything.</p>`}`;
+  const ppl = ([lvl, l, d]) => `<div class="lvl"><h3>${l} <small class="muted">· ${d}</small></h3>${(cfg[lvl] || []).length ? `<div class="files">${cfg[lvl].map(em => `<div class="file"><span>${esc(showName(em))}${lvl === "supervisors" ? ` · ${esc((cfg.supArea || {})[em] || "no area")}` : ""}</span><button class="ghost sm" data-rmuser="${lvl}|${esc(em)}">Remove</button></div>`).join("")}</div>` : `<p class="muted">Nobody yet.</p>`}</div>`;
+  const tax = { brackets: [], rebate: "", uif: 1, uifCeiling: 17712, sdl: 1, ot: 1.5, ...(cfg.tax || {}) };
+  const accs = cfg.accounts && cfg.accounts.length ? cfg.accounts : B.ACCOUNTS;
   return `<section class="card"><h2>Levels of duty</h2>
-  <p class="muted">Anyone can raise a PO. Approvers approve or reject POs. Finance sends, receives, captures invoices and payments, and keeps the supplier list.</p>
-  ${ppl("approvers", "Approvers")}${ppl("finance", "Finance")}
-  <h3>Add a person</h3><div class="form"><label>Username or email<input id="uName" autocapitalize="none" autocomplete="off"></label><label>Password (6+ characters)<input id="uPass" autocomplete="off"></label>
-  <label>Level<select id="uLvl"><option value="approvers">Approver</option><option value="finance">Finance</option></select></label></div>
+  <p class="muted">Anyone can raise a PO and see their own POs. Admins (Muneer and Amogelang) can do everything. Every action is logged with who did it and when.</p>
+  ${LEVELS.map(ppl).join("")}
+  <h3>Add a person</h3><div class="form"><label>Username or email<input id="uName" autocapitalize="none" autocomplete="off"></label><label>Password (6+ characters, only for someone new)<input id="uPass" autocomplete="off"></label>
+  <label>Level<select id="uLvl">${LEVELS.map(([k, l]) => `<option value="${k}">${l}</option>`).join("")}</select></label><label>Area (supervisors only)<select id="uArea"><option value="">-</option>${(cfg.costCentres || COST_CENTRES).map(c => `<option>${esc(c)}</option>`).join("")}</select></label></div>
   <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="primary" id="addUser">Add</button></div><p class="muted" id="uMsg"></p></section>
-  <section class="card"><h2>VAT</h2><div class="form"><label>VAT rate %<input id="setVat" type="number" step="0.01" value="${vatRate()}"></label></div>
-  <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="primary" id="saveSet">Save</button></div></section>`;
+  <section class="card"><h2>VAT and PO approval</h2><div class="form"><label>VAT rate %<input id="setVat" type="number" step="0.01" value="${vatRate()}"></label>
+  <label>A second approver is needed above (R incl. VAT, empty = never)<input id="setTwo" type="number" step="0.01" value="${cfg.secondAbove ?? ""}"></label></div>
+  <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="primary" id="saveSet">Save</button></div></section>
+  <section class="card"><h2>Tax tables for payroll</h2><p class="muted">Type the PAYE table for the current tax year from SARS, one line per bracket: <b>from amount, tax on that amount, rate %</b>. For example a line "237101, 42678, 26" means R42 678 plus 26% of the income above R237 101.</p>
+  <div class="form"><label class="full">PAYE brackets (yearly)<textarea id="tBr" rows="7" placeholder="0, 0, 18">${esc((tax.brackets || []).map(b => `${b.from}, ${b.base}, ${b.rate}`).join("\n"))}</textarea></label>
+  <label>Primary rebate per year (R)<input id="tReb" type="number" step="0.01" value="${tax.rebate}"></label><label>UIF % (employee, the company pays the same)<input id="tUif" type="number" step="0.01" value="${tax.uif}"></label>
+  <label>UIF earnings ceiling per month (R)<input id="tCeil" type="number" step="0.01" value="${tax.uifCeiling}"></label><label>SDL %<input id="tSdl" type="number" step="0.01" value="${tax.sdl}"></label><label>Overtime rate (× normal rate)<input id="tOt" type="number" step="0.01" value="${tax.ot}"></label></div>
+  <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="primary" id="saveTax">Save tax tables</button></div></section>
+  <section class="card"><h2>Chart of accounts</h2><p class="muted">The accounts used by the general ledger and trial balance. Add or remove accounts here. Accounts 1000–2300 and 4000 are used by the system.</p>
+  <div class="tbl"><table><thead><tr><th>Code</th><th>Account</th><th>Type</th><th></th></tr></thead><tbody>${accs.map(a => `<tr><td>${esc(a.code)}</td><td>${esc(a.name)}</td><td>${esc(a.type)}</td><td>${/^(1000|1100|1200|2000|2100|2200|2210|2220|2300|4000|5000|6000|6010|6020)$/.test(a.code) ? "" : `<button class="ghost sm" data-rmacc="${esc(a.code)}">Remove</button>`}</td></tr>`).join("")}</tbody></table></div>
+  <div class="form" style="margin-top:10px"><label>Code<input id="acCode" maxlength="8"></label><label>Account name<input id="acName" maxlength="60"></label><label>Type<select id="acType">${["Asset", "Liability", "Equity", "Income", "Expense"].map(t => `<option>${t}</option>`).join("")}</select></label></div>
+  <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="primary" id="addAcc">Add account</button></div></section>
+  ${B.view("backup")}`;
 }
 async function addUser() {
   const em = toLogin($("uName").value).toLowerCase(), pw = $("uPass").value, lvl = $("uLvl").value;
@@ -468,10 +533,23 @@ async function addUser() {
     catch (err) { if (err?.code === "auth/email-already-in-use") note = " They already had a sign-in, so their password stays."; else { $("uMsg").textContent = "The sign-in couldn't be made."; deleteApp(tmp).catch(() => {}); return; } }
     deleteApp(tmp).catch(() => {});
   }
-  try { await setDoc(doc(db, "config", "finance"), { [lvl]: arrayUnion(em) }, { merge: true }); $("uMsg").textContent = `${showName(em)} added.${note}`; }
+  if (lvl === "supervisors" && !$("uArea").value) { $("uMsg").textContent = "Choose the supervisor's area."; return; }
+  try { await setDoc(doc(db, "config", "finance"), { [lvl]: arrayUnion(em), ...(lvl === "supervisors" ? { supArea: { [em]: $("uArea").value } } : {}) }, { merge: true }); $("uMsg").textContent = `${showName(em)} added.${note}`; }
   catch (x) { fail(x); }
 }
 async function saveSettings() {
   const v = Number($("setVat").value); if (!(v >= 0 && v < 100)) { toast("Type a VAT rate between 0 and 100."); return; }
-  try { await setDoc(doc(db, "config", "finance"), { vatRate: v }, { merge: true }); toast("Saved"); } catch (x) { fail(x); }
+  const two = $("setTwo").value === "" ? null : Number($("setTwo").value);
+  try { await setDoc(doc(db, "config", "finance"), { vatRate: v, secondAbove: two }, { merge: true }); toast("Saved"); } catch (x) { fail(x); }
+}
+async function saveTax() {
+  const lines = $("tBr").value.split("\n").map(l => l.trim()).filter(Boolean), brackets = [];
+  for (const l of lines) { const n = l.split(/[,;\t]+/).map(x => Number(x.replace(/[R\s]/g, ""))); if (n.length < 3 || n.some(isNaN)) { toast(`This line can't be read: "${l}". Use: from, tax, rate`); return; } brackets.push({ from: n[0], base: n[1], rate: n[2] }); }
+  const num = id => Number($(id).value) || 0;
+  try { await setDoc(doc(db, "config", "finance"), { tax: { brackets: brackets.sort((a, b) => a.from - b.from), rebate: num("tReb"), uif: num("tUif"), uifCeiling: num("tCeil"), sdl: num("tSdl"), ot: num("tOt") || 1.5 } }, { merge: true }); toast("Tax tables saved"); } catch (x) { fail(x); }
+}
+async function addAcc() {
+  const code = $("acCode").value.trim(), name = $("acName").value.trim(); if (!code || !name) { toast("Type the code and the account name."); return; }
+  const accs = cfg.accounts && cfg.accounts.length ? cfg.accounts : B.ACCOUNTS; if (accs.some(a => a.code === code)) { toast("That code is used already."); return; }
+  try { await setDoc(doc(db, "config", "finance"), { accounts: [...accs, { code, name, type: $("acType").value }].sort((a, b) => a.code.localeCompare(b.code)) }, { merge: true }); toast("Account added"); } catch (x) { fail(x); }
 }

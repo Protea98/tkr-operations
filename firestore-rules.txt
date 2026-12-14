@@ -1,5 +1,5 @@
 rules_version = '2';
-// TKR Operations app – rules updated 14 Dec 2026 (Finance: purchase orders added)
+// TKR Operations app – rules updated 14 Dec 2026 (Finance: purchase orders, creditors, bank, Tharisa invoices, VAT, payroll, assets)
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -226,15 +226,20 @@ service cloud.firestore {
     function finHas() { return exists(/databases/$(database)/documents/config/finance); }
     function finFinance() { return isAdmin() || (signedIn() && finHas() && myEmail() in get(/databases/$(database)/documents/config/finance).data.get('finance', [])); }
     function finApprover() { return isAdmin() || (signedIn() && finHas() && myEmail() in get(/databases/$(database)/documents/config/finance).data.get('approvers', [])); }
+    function finIn(k) { return signedIn() && finHas() && myEmail() in get(/databases/$(database)/documents/config/finance).data.get(k, []); }
+    function finMgmt() { return isAdmin() || finIn('management'); }
+    function finPayroll() { return isAdmin() || finIn('payroll'); }
+    function finClock() { return isAdmin() || finIn('clockings'); }
+    function finSupArea() { return finIn('supervisors') ? get(/databases/$(database)/documents/config/finance).data.get('supArea', {}).get(myEmail(), '') : ''; }
     match /po/{id} {
-      allow read: if finFinance() || finApprover() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow read: if finFinance() || finApprover() || finMgmt() || (signedIn() && resource.data.uid == request.auth.uid);
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'Raised'
         && request.resource.data.keys().hasOnly(['no', 'seq', 'date', 'uid', 'raisedBy', 'raisedEmail', 'supplierId', 'supplier', 'newSupplier', 'costCentre', 'machine', 'reason', 'lines', 'vatRate', 'sub', 'vat', 'total', 'status', 'files', 'createdAt', 'history']);
       allow update: if finFinance() || finApprover();
       allow delete: if isAdmin();
     }
     match /poFiles/{id} {
-      allow read: if finFinance() || finApprover() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow read: if finFinance() || finApprover() || finMgmt() || (signedIn() && resource.data.uid == request.auth.uid);
       allow create: if signedIn() && request.resource.data.uid == request.auth.uid;
       allow update, delete: if finFinance();
     }
@@ -245,6 +250,23 @@ service cloud.firestore {
     match /poSuppliers/{id} {
       allow read: if signedIn();
       allow write: if finFinance();
+    }
+    // the books: supplier invoices, payments, bank and supplier statements, Tharisa invoices, journals, assets, payroll
+    match /fin/{id} {
+      allow read: if finFinance() || finMgmt()
+        || (finPayroll() && resource.data.kind in ['emp', 'emprate', 'clock', 'payrun'])
+        || (finClock() && resource.data.kind in ['emp', 'clock'])
+        || (finSupArea() != '' && resource.data.get('cc', '') == finSupArea());
+      allow create, update: if finFinance()
+        || (finPayroll() && request.resource.data.kind in ['emp', 'emprate', 'clock', 'payrun'])
+        || (finClock() && request.resource.data.kind == 'clock')
+        || (finSupArea() != '' && request.resource.data.kind in ['inv', 'pay'] && request.resource.data.get('cc', '') == finSupArea());
+      allow delete: if finFinance() || (finPayroll() && resource.data.kind in ['emp', 'emprate', 'payrun']);
+    }
+    match /finFiles/{id} {
+      allow read: if finFinance() || finMgmt() || finSupArea() != '';
+      allow create: if finFinance() || finSupArea() != '';
+      allow delete: if finFinance();
     }
   }
 }

@@ -13,7 +13,7 @@ Each employee picks their name and updates their own tasks, with links to their 
 App admins (Muneer, Amogelang) sign in with "Manager sign in" to add employees and managers. Managers sign in to download the Excel export.
 
 ## Finance (finance/) – shared online (Firebase)
-Stage 1 of the TKR finance system: purchase orders. Anyone raises a PO with the supplier's quote; approvers approve or reject; finance marks it sent, received, invoiced (invoice total and VAT checked against the PO) and paid (reference and proof of payment). PO as PDF on the TKR template, Excel export, supplier list with spend. Admins set approvers, finance people and the VAT rate under Settings. Rules: Finance block in firestore-rules.txt.
+TKR finance: purchase orders, supplier invoices and payments (with proof of payment), bank statement upload with automatic matching, supplier statement reconciliation, Tharisa invoices, VAT schedule and VAT checks, reports (spend per supplier, age analysis, invoices for the month, monthly report, trial balance, general ledger), clockings, payroll and payslips, asset register and monthly backup. One tile per job; each person sees only their own jobs. Anyone raises a PO with the supplier's quote; approvers approve or reject; finance marks it sent, received, invoiced (invoice total and VAT checked against the PO) and paid (reference and proof of payment). PO as PDF on the TKR template, Excel export, supplier list with spend. Admins set approvers, finance people and the VAT rate under Settings. Rules: Finance block in firestore-rules.txt.
 
 ## Adding a section
 Add one line to SECTIONS in index.html and a folder with the section's page, and add its files to sw.js.
