@@ -589,3 +589,7 @@ async function addAcc() {
   const accs = cfg.accounts && cfg.accounts.length ? cfg.accounts : B.ACCOUNTS; if (accs.some(a => a.code === code)) { toast("That code is used already."); return; }
   try { await setDoc(doc(db, "config", "finance"), { accounts: [...accs, { code, name, type: $("acType").value }].sort((a, b) => a.code.localeCompare(b.code)) }, { merge: true }); toast("Account added"); } catch (x) { fail(x); }
 }
+
+/* always run the newest version: check for an update each time Finance opens, and reload once when it arrives */
+if ("serviceWorker" in navigator) { if (navigator.serviceWorker.controller) { let r = false; navigator.serviceWorker.addEventListener("controllerchange", () => { if (r) return; r = true; location.reload(); }); }
+  navigator.serviceWorker.register("../sw.js", { scope: "../", updateViaCache: "none" }).then(r => r.update()).catch(() => {}); }
