@@ -256,7 +256,7 @@ function gateView() {
 }
 
 /* ---------- views ---------- */
-const TABS = [["now", "Live board and workbook", "deploy"], ["files", "Documents", "docs"], ["inv", "Invoicing", "money"], ["export", "Export & sync", "import"], ["settings", "Settings", "settings"]];
+const TABS = [["now", "Machines", "deploy"], ["files", "Documents", "docs"], ["inv", "Invoicing", "money"], ["export", "Export & sync", "import"], ["settings", "Settings", "settings"]];
 const pendingReqs = () => R("req").filter(q => q.status === "pending").length + R("user").filter(u => u.status === "pending").length;
 const mntWaiting = () => { const from = Date.now() - 14 * 864e5; return evs().filter(e => (e.type === "BD" || e.type === "PM") && !e.deleted && evEnd(e) > from && !R("doc").some(x => x.type === "Job card" && (x.ev === e.id || (!x.ev && x.machine === e.machine && x.date === dayOfMs(toMs(e.start)))))).sort((x, y) => toMs(y.start) - toMs(x.start)); };
 const MNT_TABS0 = [["mnt", "Breakdowns and job cards", "settings"], ["pre", "Pre-use checklists", "docs"]];
@@ -355,32 +355,40 @@ function dashDayView(d) {
     + `<section class="card"><div style="overflow-x:auto"><table class="mini"><thead><tr><th>Machine</th><th>Day shift</th><th>Checklist</th><th>Night shift</th><th>Checklist</th></tr></thead><tbody>${F.map(([g, L]) => `<tr><td colspan="5" style="background:#262626;color:var(--gold);font-weight:700">${esc(g)}</td></tr>` + L.map(mc => `<tr><td><b>${esc(mc)}</b></td>${cell(mc, "Day")}${cell(mc, "Night")}</tr>`).join("")).join("")}</tbody></table></div></section>`
     + hourBoard(d, "Day") + hourBoard(d, "Night")
     + bdDayCard(d) + workbookSection(); }
+/* the live board in four plain parts, one at a time, so it is easy to follow */
+const NOW_PARTS = [["status", "Machines now", "Which machines are working or down right now"], ["hours", "Hour by hour", "This shift, hour by hour"], ["sheet", "Day sheets", "The workbook: fill in the hours, like the Excel"], ["reports", "Reports", "Checklists, breakdowns, job cards, availability"]];
+let nowPart = (() => { try { return localStorage.getItem("cc-now-part") || "status"; } catch { return "status"; } })();
+if (!NOW_PARTS.some(x => x[0] === nowPart)) nowPart = "status";
+const nowSwitch = () => `<nav class="nowsw" aria-label="What to show">${NOW_PARTS.map(([k, t, s], i) => `<button type="button" data-nowpart="${k}" aria-pressed="${nowPart === k}"><span class="nn">${i + 1}</span><b>${t}</b><small>${s}</small></button>`).join("")}</nav>`;
 function nowView() {
+  const P = nowPart;
   const F = fleet(), ALL = F.flatMap(([, L]) => L).filter(m => !offNow(m)), nOff = F.flatMap(([, L]) => L).length - ALL.length, open = evs().filter(e => !e.end).sort((a, b) => toMs(a.start) - toMs(b.start));
   const { d: sd, sh: ssh } = shiftNow(), ssd = sd, sssh = ssh, shT = fleetSum(ALL, m => shiftSum(m, sd, ssh)), dayT = fleetSum(ALL, m => daySum(m, sd));
   const SE = shiftEvents(), logs = R("log").filter(l => l.date === today()).sort((a, b) => b.at - a.at);
   const cnt = k => ALL.filter(m => { const s = stateNow(m); return s === k || (k === "OP" && s === "?"); }).length;   // nothing captured: operational
   const seLine = x => x.e ? evLine(x.e, true) : `<div class="evrow"><span class="tag ${x.sheet.type}">${x.sheet.type}</span><div><b>${esc(x.sheet.machine)}</b> · ${TYPES[x.sheet.type]}<br><span class="t">${x.sheet.hrs.map(hLabel).join(", ")} · ${x.sheet.hrs.length} h, picked in the sheet</span></div></div>`;
   return pageHead("New Control · live", "Machine status", new Date(Date.now()).toLocaleDateString("en-ZA", { weekday: "long", day: "numeric", month: "long" }) + ` · ${ssh} shift`, "", "")   // the dashboard only shows: everything is captured in the day sheet below, Documents and Settings
-    + statusBar()
+    + statusBar() + nowSwitch()
+    + (P === "status" ? ""
     + `<div class="tiles ctiles"><div class="tile good"><div class="l">Available</div><div class="n">${pcOf(shT)}</div><div class="s">this shift · today ${pcOf(dayT)} · month to date ${pcOf(ALL.map(m => mtdSum(m)).reduce((a2, q) => ({ avail: a2.avail + q.avail, down: a2.down + q.down }), { avail: 0, down: 0 }))}</div></div>
       <div class="tile good"><div class="l">Working</div><div class="n">${cnt("OP")}<small>/${ALL.length}</small></div><div class="s">${cnt("SB") ? cnt("SB") + " refuelling" : "machines"}</div></div>
       <div class="tile ${cnt("BD") ? "alert" : ""}"><div class="l">Breakdown</div><div class="n">${cnt("BD")}</div><div class="s">now</div></div>
       <div class="tile"><div class="l">Maintenance</div><div class="n">${cnt("PM")}</div><div class="s">${nOff ? nOff + " not on site" : "now"}</div></div></div>`
-    + chkMonthCard()
+    + `<p class="howto">Each block is one machine. <b class="k op">Green</b> working · <b class="k bd">Red</b> breakdown · <b class="k pm">Blue</b> planned maintenance · <b class="k nu">Grey</b> not in use. Tap <b>Hour by hour</b> to see when it happened.</p>`
     + `<div class="fleet">${F.map(([g, L]) => { const gT = fleetSum(L, m => shiftSum(m, sd, ssh)); return `<section class="grp"><h3>${esc(g)}<span>${L.every(offNow) ? "not on site" : `${L.filter(m => ["OP", "?"].includes(stateNow(m))).length}/${L.filter(m => !offNow(m)).length} working${L.some(m => stateNow(m) === "SB") ? ` · ${L.filter(m => stateNow(m) === "SB").length} refuelling` : ""} · ${pcOf(gT)}`}</span></h3><div class="mlist">${L.map(m => { const s0 = statusNow(m), st = stateNow(m), s = s0 && s0.type === st ? s0 : null; return `<div class="mach ${s ? s.type : st === "?" ? "UN" : st}"><b>${esc(m)}</b><small>${st === "OFF" ? "Not on site" : s ? `${TYPES[s.type]}${(() => { const k = downSince(m, s.type); return k ? ` since ${tOf(k)}${ymd(new Date(k)) !== today() ? " " + fmt(ymd(new Date(k))).slice(0, 5) : ""}` : ""; })()}` : st === "OP" ? "Operating" : st === "SB" ? "Refuelling" : st === "?" ? "Operational" : (TYPES[st] || st) + (() => { const k = ["BD", "PM"].includes(st) ? downSince(m, st) : null; return k ? ` since ${tOf(k)}${ymd(new Date(k)) !== today() ? " " + fmt(ymd(new Date(k))).slice(0, 5) : ""}` : ""; })()}</small>${st !== "OP" && st !== "?" && reasonNow(m) ? `<small class="why">${esc(reasonNow(m))}</small>` : ""}</div>`; }).join("")}</div>
         </section>`; }).join("")}</div>`
-    + bdDayCard()
-    + `<h2 class="secth">Rompad and Pit project</h2>` + areaCards()
-    + hourBoard()
-    + `<div class="openers">${sheet("mtd", `Month-to-date availability · ${monthName(today().slice(0, 7))}`, mtdCard(), { icon: icon("hours"), sub: "every machine from the 1st to now, times in h:mm" })}${(() => { const { d, sh } = shiftNow(), L = preOf(d, sh), due = preDue(d, sh), got = new Set(L.map(p => p.machine)), miss = due.filter(m => !got.has(m)), A = preOpen().filter(f => f.it[2] === "A" && f.v === "NG");
+
+    + `<h2 class="secth">Rompad and Pit project</h2>` + areaCards() : "")
+    + (P === "hours" ? `<p class="howto">This shift, one box per hour for every machine. The yellow box is the hour you are in now.</p>` + hourBoard() : "")
+    + (P === "reports" ? `<p class="howto">Summaries for this shift and this month. Tap a card to open it.</p>` + chkMonthCard() + bdDayCard() + `<div class="openers">${sheet("mtd", `Month-to-date availability · ${monthName(today().slice(0, 7))}`, mtdCard(), { icon: icon("hours"), sub: "every machine from the 1st to now, times in h:mm" })}${(() => { const { d, sh } = shiftNow(), L = preOf(d, sh), due = preDue(d, sh), got = new Set(L.map(p => p.machine)), miss = due.filter(m => !got.has(m)), A = preOpen().filter(f => f.it[2] === "A" && f.v === "NG");
       return sheet("prechk", `Pre-use checklists · ${sh} shift`, `<p>Received <b>${due.filter(m => got.has(m)).length} of ${due.length}</b>${miss.length ? ` · missing: ${miss.map(esc).join(", ")}` : ""}</p>${A.length ? `<p style="color:#e0705f"><b>A-hazard NO GO – must not be used:</b> ${A.map(f => `${esc(f.p.machine)} (${esc(f.it[1])})`).join(", ")}</p>` : ""}`, { icon: icon("docs"), count: miss.length + A.length, cls: miss.length || A.length ? "alert" : "good", sub: "rockbreaker pre-use checklists this shift" }); })()}${sheet("svc", "Hours until next service", svcCard(), { icon: icon("hours"), sub: "a hyphen where the next service reading is not set yet" })}</div>`
     + `<div class="openers">${sheet("open", `Still down now (${open.length})`, open.map(e => evLine(e, true)).join("") || '<p class="muted">Nothing open with a logged time.</p>', { icon: "!", count: open.length, cls: open.length ? "alert" : "good", sub: "breakdowns, standby and maintenance not closed yet" })}
       ${sheet("todayev", "This shift's breakdowns and maintenance", `<div class="res">${SE.map(seLine).join("") || '<p class="muted">Nothing on this shift yet.</p>'}</div>`, { icon: icon("bd"), count: SE.length, sub: `${ssh.toLowerCase()} shift from ${ssh === "Day" ? "06:00" : "18:00"}, from the sheet and the logged times` })}
       ${sheet("delays", `Delay summary · ${monthName(today().slice(0, 7))}`, delaySummary(today().slice(0, 7)), { icon: icon("bd"), sub: "lost time per machine and per cause this month" })}
 
       ${sheet("ulog", "Update log", `<div class="res">${logs.map(l => `<div class="ri"><div class="rt"><b>${new Date(l.at).toTimeString().slice(0, 5)} · ${esc(l.by)}</b><small>${esc(l.what)}</small></div></div>`).join("") || '<p class="muted">No updates yet today.</p>'}</div>`, { icon: icon("hours"), count: logs.length, sub: "every change, with the time and who did it" })}</div>`
-    + workbookSection();
+    + "" : "")
+    + (P === "sheet" ? workbookSection() : "");
 }
 /* this shift hour by hour: one big block per hour per machine, easy to read on a phone */
 function hourBoard(d0, sh0) {
@@ -2433,6 +2441,7 @@ async function clickH(ev) {
     try { await navigator.clipboard.writeText(t); toast("List copied. Paste it in WhatsApp."); } catch { openEv(`<textarea style="width:100%;min-height:300px">${esc(t)}</textarea>`, "Job cards needed"); } return; }
   if (b.dataset.prewa !== undefined) { const t = preWhatsApp(); try { await navigator.clipboard.writeText(t); toast("Summary copied. Paste it in WhatsApp."); } catch { openEv(`<textarea style="width:100%;min-height:300px">${esc(t)}</textarea>`, "WhatsApp summary"); } return; }
   if (b.dataset.prefix) { await preFixed(b.dataset.prefix); return; }
+  if (b.dataset.nowpart) { nowPart = b.dataset.nowpart; try { localStorage.setItem("cc-now-part", nowPart); } catch {} render(); scrollTo(0, 0); return; }
   if (b.dataset.tab) { if (b.dataset.tab === "files") { fDay = ""; fMach = ""; fFind = ""; } if (b.dataset.tab === "now" && tab === "now") dashDay = ""; tab = b.dataset.tab; closeSheet(app); render(); scrollTo(0, 0); return; }
   if (b.dataset.dnav) { date = addDays(date, +b.dataset.dnav); render(); return; }
   if (b.hasAttribute("data-today")) { date = today(); render(); return; }

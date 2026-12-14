@@ -332,3 +332,16 @@ td.lt .pittick{display:flex!important;margin:4px 0 0;width:max-content}
 .xltabs.dashcal{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:20;border-bottom:0;border-top:3px solid #d4a12a;background:#1b1f1d;padding:4px 8px calc(4px + env(safe-area-inset-bottom,0px))}
 .xltabs.dashcal .xt{border-radius:0 0 8px 8px}
 body:has(.dashcal) #app{padding-bottom:70px}
+/* live board: four parts, one shown at a time */
+.nowsw{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:4px 0 16px}
+.nowsw button{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:10px;align-items:center;text-align:left;min-height:64px;padding:10px 14px;border-radius:12px;border:1px solid var(--line,#2c2f2d);background:var(--panel,#1b1d1c);color:var(--fg,#f2efe8);cursor:pointer;font:inherit}
+.nowsw button .nn{grid-row:1/3;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:#2a2a1c;color:var(--gold,#d4a12a);font-weight:800}
+.nowsw button b{font-size:16px}
+.nowsw button small{color:var(--muted,#a8a294);font-size:12.5px;line-height:1.3}
+.nowsw button[aria-pressed="true"]{border:2px solid var(--gold,#d4a12a);background:#2a2a1c}
+.nowsw button[aria-pressed="true"] .nn{background:var(--gold,#d4a12a);color:#141006}
+.nowsw button:hover{border-color:var(--gold,#d4a12a)}
+.howto{margin:0 0 12px;color:var(--muted,#a8a294);font-size:14.5px}
+.howto .k{padding:1px 7px;border-radius:6px;color:#fff;font-weight:700}
+.howto .k.op{background:#1f4d33}.howto .k.bd{background:#9b2c22}.howto .k.pm{background:#2a4f8a}.howto .k.nu{background:#4a4a46}
+@media (max-width:760px){.nowsw{grid-template-columns:1fr 1fr}.nowsw button small{display:none}.nowsw button{min-height:54px}}
