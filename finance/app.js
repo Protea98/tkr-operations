@@ -150,19 +150,33 @@ function dctSub() {
   if (dctKey === dctYm && dctUnsub) return; dctUnsub?.(); dctKey = dctYm; dct = {}; dctFiles = [];
   const u1 = onSnapshot(doc(db, "fin", "dct-" + dctYm), s => { dct = (s.exists() && s.data().cells) || {}; soft(); }, e => console.warn(e));
   const u2 = onSnapshot(query(collection(db, "fin"), where("kind", "==", "dctf"), where("ym", "==", dctYm)), s => { dctFiles = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.at || 0) - (b.at || 0)); soft(); }, e => console.warn(e));
-  dctUnsub = () => { u1(); u2(); };
+  const u3 = onSnapshot(query(collection(db, "ctrl"), where("ym", "==", dctYm), where("kind", "==", "doc")), s => { ctrlDocs = s.docs.map(d => d.data()).filter(r => !r.deleted && r.fid && dctCodeOf(r.type)); soft(); }, e => console.warn(e));
+  dctUnsub = () => { u1(); u2(); u3(); };
 }
-const dctFilesOf = k => dctFiles.filter(f => f.key === k);
+/* checklists, job cards and breakdown reports already uploaded in New Control show in the same boxes, read-only here */
+let ctrlDocs = [];
+const dctCodeOf = t => /service job card/i.test(t || "") ? "SER JC" : /checklist/i.test(t || "") ? "CL" : /^job card/i.test(t || "") ? "JC" : /breakdown report/i.test(t || "") ? "BR" : "";
+const ctrlAsFiles = () => ctrlDocs.map(r => ({ id: "ctrl:" + r.id, ctrl: r, key: `${dctCodeOf(r.type)}|${+r.date.slice(8, 10)}|${r.shift === "Night" ? "N" : "D"}`, m: r.machine || "", name: (r.machine ? r.machine + " – " : "") + r.name, code: dctCodeOf(r.type), day: +r.date.slice(8, 10), shift: r.shift === "Night" ? "N" : "D" }));
+const dctFilesOf = k => [...dctFiles, ...ctrlAsFiles()].filter(f => f.key === k);
+async function dctData(f) {
+  if (!f.ctrl) { const d = await getDoc(doc(db, "finFiles", f.file)); return d.exists() ? d.data() : null; }
+  const parts = []; for (let i = 0; i < (f.ctrl.parts || 1); i++) { const d = await getDoc(doc(db, "ctrl", `file_${f.ctrl.fid}_${i}`)); if (!d.exists()) return null; parts.push(d.data().data); }
+  return { data: parts.join(""), type: f.ctrl.mime || (parts[0] || "").slice(5, (parts[0] || "").indexOf(";")) };
+}
+function dctShow(x, name) {
+  const bin = atob(x.data.split(",")[1]), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return URL.createObjectURL(new Blob([u8], { type: x.type || "application/octet-stream" }));
+}
 function dctPanel() {
   const [c, d, sh] = dctOpen.split("|"), row = DCT.flatMap(([, L]) => L).find(x => x[0] === c); if (!row) return "";
   const [y, m] = dctYm.split("-").map(Number), v = dct[dctOpen] || (sh === "D" ? dct[c + "|" + d] : "") || "", F = dctFilesOf(dctOpen);
   const when = new Date(y, m - 1, +d).toLocaleDateString("en-ZA", { weekday: "long", day: "numeric", month: "long" }) + " · " + (sh === "D" ? "day shift" : "night shift");
-  const slot = (mc, label) => { const L = F.filter(f => (f.m || "") === mc); return `<div class="dslot"><b>${esc(label)}</b><div class="dfiles">${L.map(f => `<span class="dfile"><span class="dfn">${esc(f.name)}</span><button type="button" class="sm" data-dctopen="${f.id}">View</button><button type="button" class="sm" data-dctdl="${f.id}">Download</button><button type="button" class="ghost sm" data-dctdel="${f.id}" aria-label="Remove ${esc(f.name)}">✕</button></span>`).join("")}</div><div class="dacts"><label class="dup">${L.length ? "Add another" : "Upload"}<input type="file" accept="application/pdf,image/*" multiple data-dctup="${esc(mc)}" hidden></label><button type="button" class="sm dvw" data-dctsv="${esc(mc)}">View</button><button type="button" class="sm dvw" data-dctsd="${esc(mc)}">Download</button></div></div>`; };
+  const slot = (mc, label) => { const L = F.filter(f => (f.m || "") === mc); return `<div class="dslot"><b>${esc(label)}</b><div class="dfiles">${L.map(f => `<span class="dfile"><span class="dfn">${esc(f.name)}</span><button type="button" class="sm" data-dctopen="${f.id}">View</button><button type="button" class="sm" data-dctdl="${f.id}">Download</button>${f.ctrl ? `<small class="muted" title="Uploaded in New Control">New Control</small>` : `<button type="button" class="ghost sm" data-dctdel="${f.id}" aria-label="Remove ${esc(f.name)}">✕</button>`}</span>`).join("")}</div><div class="dacts"><label class="dup">${L.length ? "Add another" : "Upload"}<input type="file" accept="application/pdf,image/*" multiple data-dctup="${esc(mc)}" hidden></label><button type="button" class="sm dvw" data-dctsv="${esc(mc)}">View</button><button type="button" class="sm dvw" data-dctsd="${esc(mc)}">Download</button></div></div>`; };
   return `<div class="scrim" data-dctclose="1"><div class="panel dpanel" role="dialog" aria-label="${esc(row[1])}">
     <div class="row" style="justify-content:space-between;align-items:flex-start"><div><h2 style="margin:0">${esc(c)} · ${esc(row[1])}</h2><p class="muted" style="margin:4px 0 0">${esc(when)}</p></div><button type="button" class="ghost sm" data-dctclose="1">Close</button></div>
     <div class="dstat">${[["✓", "Received"], ["✗", "Outstanding"], ["N/A", "Not needed"], ["", "Clear"]].map(([x, t]) => `<button type="button" class="${v === x && x ? "on " : ""}${x === "✓" ? "ok" : x === "✗" ? "no" : x ? "na" : ""}" data-dctset="${x}">${x ? x + " " : ""}${t}</button>`).join("")}</div>
     <h3 style="margin:14px 0 6px">${DCT_MACH.includes(c) ? "Documents per machine" : "Documents"}</h3><p class="muted" style="margin:0 0 8px">PDF or photo. Attaching a document marks the box received.</p>
-    ${DCT_MACH.includes(c) ? DCT_FLEET.map(([g, L]) => `<div class="dgrph">${esc(g)}</div>` + L.map(mc => slot(mc, mc)).join("")).join("") : slot("", "Documents for this shift")}
+    ${DCT_MACH.includes(c) ? DCT_FLEET.map(([g, L]) => `<div class="dgrph">${esc(g)}</div>` + L.map(mc => slot(mc, mc)).join("")).join("") + (() => { const known = new Set(DCT_FLEET.flatMap(([, L]) => L)), other = [...new Set(F.map(f => f.m || "").filter(x => !known.has(x)))]; return other.length ? `<div class="dgrph">Other</div>` + other.map(mc => slot(mc, mc || "No machine")).join("") : ""; })() : slot("", "Documents for this shift")}
   </div></div>`;
 }
 async function dctUpload(el) {
@@ -181,7 +195,8 @@ function dctView() {
   const mon = new Date(y, m - 1, 1).toLocaleDateString("en-ZA", { month: "long", year: "numeric" });
   const past = td.getFullYear() * 12 + td.getMonth() > y * 12 + m - 1, cur = td.getFullYear() === y && td.getMonth() + 1 === m;
   const shifts = []; for (const d of days) for (const s of ["D", "N"]) if (past || (cur && (d < td.getDate() || (d === td.getDate() && (s === "D" || td.getHours() >= 18))))) shifts.push(d + "|" + s);
-  const val = (c, d, s) => dct[c + "|" + d + "|" + s] || (s === "D" ? dct[c + "|" + d] : "") || "";
+  const ctrlK = new Set(ctrlAsFiles().map(f => f.key));
+  const val = (c, d, s) => dct[c + "|" + d + "|" + s] || (s === "D" ? dct[c + "|" + d] : "") || (ctrlK.has(c + "|" + d + "|" + s) ? "✓" : "");
   const all = DCT.flatMap(([, L]) => L), toDate = all.length * shifts.length;
   const got = all.reduce((k, [c]) => k + shifts.filter(x => { const [d, s] = x.split("|"); return ["✓", "N/A"].includes(val(c, d, s)); }).length, 0);
   const cell = (c, d, s) => { const v = val(c, d, s), nf = dctFilesOf(c + "|" + d + "|" + s).length; return `<td class="${s === "N" ? "nt " : "dy "}${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}"><button type="button" class="dc ${v === "✓" ? "ok" : v === "✗" ? "no" : v ? "na" : ""}" data-dct="${esc(c)}|${d}|${s}" aria-label="${esc(c)} day ${d} ${s === "D" ? "day" : "night"} shift: ${v || "not marked"}${nf ? ", " + nf + " documents" : ""}">${v}${nf ? `<i class="nf">${nf}</i>` : ""}</button></td>`; };
@@ -200,11 +215,12 @@ async function dctClick(b) {
   if (b.dataset.dctclose) { dctOpen = ""; render(); return; }
   if (b.dataset.dctsv !== undefined || b.dataset.dctsd !== undefined) { const mc = b.dataset.dctsv ?? b.dataset.dctsd, L = dctFilesOf(dctOpen).filter(f => (f.m || "") === mc);
     if (!L.length) { toast("Nothing uploaded here yet."); return; }
-    for (const f of L) { if (b.dataset.dctsv !== undefined) await openFile(f.file, "finFiles"); else { const x = document.createElement("button"); x.dataset.dctdl = f.id; await dctClick(x); } } return; }
-  if (b.dataset.dctdl) { const f = dctFiles.find(x => x.id === b.dataset.dctdl); if (!f) return;
-    try { const d = await getDoc(doc(db, "finFiles", f.file)); if (!d.exists()) { toast("File not found."); return; } const x = d.data(), bin = atob(x.data.split(",")[1]), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-      const a = document.createElement("a"), u = URL.createObjectURL(new Blob([u8], { type: x.type })); a.href = u; a.download = `${f.code}_${dctYm}-${String(f.day).padStart(2, "0")}_${f.shift === "D" ? "Day" : "Night"}_${f.name}`.replace(/ – /g, "_").replace(/\s+/g, "_").replace(/[^\w.\-]+/g, "_"); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000); } catch (e) { fail(e); } return; }
-  if (b.dataset.dctopen) { const f = dctFiles.find(x => x.id === b.dataset.dctopen); if (f) openFile(f.file, "finFiles"); return; }
+    for (const f of L) { const x = document.createElement("button"); if (b.dataset.dctsv !== undefined) x.dataset.dctopen = f.id; else x.dataset.dctdl = f.id; await dctClick(x); } return; }
+  if (b.dataset.dctdl) { const f = dctFilesOf(dctOpen).find(x => x.id === b.dataset.dctdl); if (!f) return;
+    try { const x = await dctData(f); if (!x) { toast("File not found."); return; }
+      const a = document.createElement("a"), u = dctShow(x); a.href = u; a.download = `${f.code}_${dctYm}-${String(f.day).padStart(2, "0")}_${f.shift === "D" ? "Day" : "Night"}_${f.name}`.replace(/ – /g, "_").replace(/\s+/g, "_").replace(/[^\w.\-]+/g, "_"); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000); } catch (e) { fail(e); } return; }
+  if (b.dataset.dctopen) { const f = dctFilesOf(dctOpen).find(x => x.id === b.dataset.dctopen); if (!f) return; if (!f.ctrl) { openFile(f.file, "finFiles"); return; }
+    const w = window.open("", "_blank"); try { const x = await dctData(f); if (!x) { w?.close(); toast("File not found."); return; } const u = dctShow(x); if (w) w.location = u; else location.href = u; } catch (e) { w?.close(); fail(e); } return; }
   if (b.dataset.dctdel) { const f = dctFiles.find(x => x.id === b.dataset.dctdel); if (!f || !confirm("Remove " + f.name + "?")) return; try { await deleteDoc(doc(db, "fin", f.id)); await deleteDoc(doc(db, "finFiles", f.file)).catch(() => {}); toast("Removed"); } catch (x) { fail(x); } return; }
   if (b.dataset.dctset !== undefined) { const k = dctOpen, v = b.dataset.dctset; dct = { ...dct, [k]: v }; render();
     try { await setDoc(doc(db, "fin", "dct-" + dctYm), { kind: "dct", ym: dctYm, cells: { [k]: v }, at: Date.now(), by: myName() || "Office" }, { merge: true }); } catch (x) { fail(x); } return; }
@@ -217,7 +233,8 @@ async function dctPdf() {
   try { await loadLib("../lib/jspdf.umd.min.js"); await loadLib("../lib/jspdf.plugin.autotable.min.js"); } catch { toast("Open Finance once with signal, then try again."); return; }
   const [y, m] = dctYm.split("-").map(Number), n = new Date(y, m, 0).getDate(), days = Array.from({ length: n }, (_, i) => i + 1);
   const mon = new Date(y, m - 1, 1).toLocaleDateString("en-ZA", { month: "long", year: "numeric" }), wk = d => [0, 6].includes(new Date(y, m - 1, d).getDay());
-  const val = (c, d, s) => dct[c + "|" + d + "|" + s] || (s === "D" ? dct[c + "|" + d] : "") || "";
+  const ctrlK = new Set(ctrlAsFiles().map(f => f.key));
+  const val = (c, d, s) => dct[c + "|" + d + "|" + s] || (s === "D" ? dct[c + "|" + d] : "") || (ctrlK.has(c + "|" + d + "|" + s) ? "✓" : "");
   const { jsPDF } = window.jspdf, P = new jsPDF({ unit: "mm", format: "a3", orientation: "landscape" }), W = 420, M = 10, GOLD = [212, 161, 42], BLACK = [17, 17, 17];
   let logo = null; try { const bl = await (await fetch("../icons/icon-192.png")).blob(); logo = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(bl); }); } catch {}
   P.setFillColor(...BLACK); P.rect(0, 0, W, 24, "F"); P.setFillColor(...GOLD); P.rect(0, 24, W, 1.4, "F"); if (logo) P.addImage(logo, "PNG", M, 3, 18, 18);
