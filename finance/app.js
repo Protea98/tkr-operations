@@ -155,7 +155,7 @@ function dctSub() {
 }
 /* checklists, job cards and breakdown reports already uploaded in New Control show in the same boxes, read-only here */
 let ctrlDocs = [];
-const dctCodeOf = t => /service job card/i.test(t || "") ? "SER JC" : /checklist/i.test(t || "") ? "CL" : /^job card/i.test(t || "") ? "JC" : /breakdown report/i.test(t || "") ? "BR" : "";
+const dctCodeOf = t => /service job card/i.test(t || "") ? "SER JC" : /checklist/i.test(t || "") ? "CL" : /^job card/i.test(t || "") ? "JC" : /breakdown report/i.test(t || "") ? "BR" : /attendance/i.test(t || "") ? "AR" : /fleet report/i.test(t || "") ? "MA" : "";
 const ctrlAsFiles = () => ctrlDocs.map(r => ({ id: "ctrl:" + r.id, ctrl: r, key: `${dctCodeOf(r.type)}|${+r.date.slice(8, 10)}|${r.shift === "Night" ? "N" : "D"}`, m: r.machine || "", name: (r.machine ? r.machine + " – " : "") + r.name, code: dctCodeOf(r.type), day: +r.date.slice(8, 10), shift: r.shift === "Night" ? "N" : "D" }));
 const dctFilesOf = k => [...dctFiles, ...ctrlAsFiles()].filter(f => f.key === k);
 async function dctData(f) {
