@@ -1,7 +1,7 @@
 /* TKR Attendance – clocking by radius and face scan.
    An employee signs in with the username and password admin gave them, taps Clock in or Clock out, the phone checks
    that they are inside the radius of their office, then a live face scan (blink or head turn) is matched with the face
-   HR enrolled. Both pass: the clocking is accepted. Either fails: rejected or flagged for a manager to approve with a reason.
+   HR enrolled. Both pass: accepted. Wrong place (outside the radius), weak GPS or wrong face: not clocked.
    Face matching runs on the phone (face-api, free, no paid cloud service). Only a 128-number face template is kept, never a photo. */
 const FACE_LIB = "../lib/face/face-api.js", FACE_MODELS = "../lib/face/models";
 const DEF_LOCS = [{ id: "head", name: "Head office", lat: null, lng: null, radius: 150 }, { id: "site", name: "Site office", lat: null, lng: null, radius: 150 }];
@@ -29,7 +29,7 @@ async function permState(name) { try { const r = await navigator.permissions.que
 function getPos() {
   if (!navigator.geolocation) return Promise.reject({ code: 9 });
   const once = o => new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, o));
-  return once({ enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }).catch(e => { if (e && e.code === 1) throw e; return once({ enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 }); }); }
+  return once({ enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }).catch(e => { if (e && e.code === 1) throw e; return once({ enableHighAccuracy: false, timeout: 15000, maximumAge: 0 }); }); }
 function posError(e) { return e && e.code === 1 ? permHelp("location") : e && e.code === 9 ? "This phone's browser can't give a location. Open the app in Chrome (Android) or Safari (iPhone)." : "Your location could not be found. Make sure Location is ON on the phone, go outside or near a window, and try again."; }
 
 export function makeClock(X) {
@@ -112,9 +112,9 @@ export function makeClock(X) {
         <div class="clk-btns"><button class="btn ${nextDir === "IN" ? "gold" : ""} clk-big" data-ck="IN">Clock in</button><button class="btn ${nextDir === "OUT" ? "gold" : ""} clk-big" data-ck="OUT">Clock out</button></div>
         <div id="ckPerm"></div>
         <p class="clk-msg" id="ckMsg" role="status">${esc(lastMsg)}</p>
-        <h2 class="sheet-h">Today</h2>${T.length ? `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Time</th><th style="text-align:left">Clocking</th><th style="text-align:left">Result</th></tr></thead><tbody>${T.map(x => `<tr><td>${tm(x.at)}</td><td>${esc(x.locName || "")} ${x.dir}</td><td>${stTag(x)}</td></tr>`).join("")}</tbody></table></div>` : '<p class="note">No clockings yet today.</p>'}
+        <h2 class="sheet-h">Today</h2>${T.length ? `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Time</th><th style="text-align:left">Clocking</th><th style="text-align:left">Result</th></tr></thead><tbody>${T.map(x => `<tr><td>${tm(x.at)}</td><td>${esc(x.locName || "")} ${x.dir}</td><td>${stTag(x)}${x.status === "rejected" && x.why ? `<br><small style="color:var(--bad)">${esc(x.why)}</small>` : ""}</td></tr>`).join("")}</tbody></table></div>` : '<p class="note">No clockings yet today.</p>'}
         ${me.requireFace !== false && !me.enrolled ? '<p class="note" style="color:var(--bad)">Your face is not enrolled yet. Your clockings will go to your manager for approval until HR enrols your face.</p>' : ""}</div>`;
-      main.querySelectorAll("[data-ck]").forEach(b => b.onclick = () => clockNow(b.dataset.ck)); perms(); }
+      main.querySelectorAll("[data-ck]").forEach(b => b.onclick = () => clockNow(b.dataset.ck)); paintMsg(); perms(); }
     /* before the first clocking: ask for location and camera with one tap, and show where to switch them on if they were refused */
     async function perms() { const L = await permState("geolocation"), Cm = me.requireFace === false ? "granted" : await permState("camera");
       const el = document.getElementById("ckPerm"); if (!el) return;
@@ -130,7 +130,8 @@ export function makeClock(X) {
         if (me.requireFace !== false) { try { const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false }); st.getTracks().forEach(t => t.stop()); } catch (e) {} }
         perms(); }; }
     const msgOut = t => { lastMsg = t; const el = document.getElementById("ckMsg"); if (el) el.textContent = t; };
-    async function clockNow(dir) { if (busy) return; busy = true; const msg = t => { lastMsg = t; const el = document.getElementById("ckMsg"); if (el) el.textContent = t; };
+    const paintMsg = () => { const el = document.getElementById("ckMsg"); if (el) { const bad = /^NOT CLOCKED/.test(lastMsg); el.style.color = bad ? "var(--bad,#e53935)" : ""; el.style.fontWeight = bad ? "800" : ""; } };
+    async function clockNow(dir) { if (busy) return; busy = true; const msg = t => { lastMsg = t; const el = document.getElementById("ckMsg"); if (el) el.textContent = t; paintMsg(); };
       main.querySelectorAll("[data-ck]").forEach(b => b.disabled = true); msg("Checking where you are…");
       const L = locs().filter(l => (me.locations || []).includes(l.id) && l.lat != null && l.lng != null);
       const rec = { email: me.email, empId: me.empId || "", name: me.name || "", number: me.number || "", dir, at: Date.now(), date: isoD(new Date()), ua: navigator.userAgent.slice(0, 120) };
@@ -141,9 +142,12 @@ export function makeClock(X) {
         const here = { lat: pos.coords.latitude, lng: pos.coords.longitude }, acc = Math.round(pos.coords.accuracy || 0);
         const near = L.map(l => ({ l, d: Math.round(distM(here, l)) })).sort((a, b) => (a.d - a.l.radius) - (b.d - b.l.radius))[0];
         Object.assign(rec, { lat: +here.lat.toFixed(6), lng: +here.lng.toFixed(6), acc, locId: near.l.id, locName: near.l.name, dist: near.d, radius: near.l.radius });
-        if (near.d > near.l.radius + Math.min(acc, 30)) { await save({ ...rec, status: "rejected", why: `Outside the radius: ${near.d} m from ${near.l.name} (allowed ${near.l.radius} m)` });
-          msg(`Not clocked: you are ${near.d} m from ${near.l.name}. You must be within ${near.l.radius} m. Move closer and try again.`); return; }
-        const flags = []; if (acc > maxAcc()) flags.push(`Weak GPS accuracy (±${acc} m)`);
+        const far = near.d >= 1000 ? (near.d / 1000).toFixed(1).replace(".0", "") + " km" : near.d + " m";
+        if (near.d > near.l.radius) { await save({ ...rec, status: "rejected", why: `Wrong place: ${far} from ${near.l.name} (allowed ${near.l.radius} m)` });
+          msg(`NOT CLOCKED – wrong place. You are ${far} from ${near.l.name}. You must be within ${near.l.radius} m.`); toast("Not clocked: wrong place"); return; }
+        if (acc > maxAcc()) { await save({ ...rec, status: "rejected", why: `Location not exact (±${acc} m)` });
+          msg(`NOT CLOCKED – the phone can't tell exactly where you are (±${acc} m). Switch on high-accuracy location, step outside and try again.`); return; }
+        const flags = [];
         if (me.requireFace === false) { rec.face = "not required"; }
         else { const F = await fb.getDoc(fb.doc(fs, "attFaces", me.email)).catch(() => null);
           if (!F || !F.exists()) { flags.push("Face not enrolled"); rec.face = "not enrolled"; }
@@ -153,7 +157,11 @@ export function makeClock(X) {
               catch (e) { if (e.message === "cancel") { msg("Clocking cancelled."); return; } if (e.message !== "timeout") { msg(e.message); return; } continue; }
               live = s.live; best = Math.min(best, eDist(s.desc, tmpl)); if (best <= thr()) break; }
             rec.score = +best.toFixed(3); rec.tries = tries; rec.live = live;
-            if (best > thr()) { flags.push(best >= 9 ? "No live face scan" : "Face not matched"); rec.face = "not matched"; } else rec.face = "matched"; } }
+            rec.score = best >= 9 ? null : rec.score;
+            if (best >= 9) { await save({ ...rec, status: "rejected", face: "no scan", why: "No live face scan" }); msg("NOT CLOCKED – no live face scan. Face the camera in good light and blink."); return; }
+            if (best > thr()) { await save({ ...rec, status: "rejected", face: "wrong face", why: `Wrong face – not ${me.name || "this employee"}` });
+              msg(`NOT CLOCKED – WRONG FACE. This face is not ${me.name || "the face enrolled for this login"}.`); toast("Wrong face – not clocked"); return; }
+            rec.face = "matched"; } }
         if (flags.length) { const why = prompt(`Your clocking needs your manager's approval (${flags.join(", ")}). Give a reason, e.g. dust, PPE, poor light:`) || "";
           await save({ ...rec, status: "flagged", why: flags.join(", "), reason: why.slice(0, 200) }); msg(`Saved for approval: ${flags.join(", ")}. Your manager will approve or reject it.`); }
         else { await save({ ...rec, status: "accepted", why: "" }); msg(`Clocked ${dir === "IN" ? "in" : "out"} at ${tm(rec.at)} · ${rec.locName}, ${rec.dist} m away.`); toast(`Clocked ${dir === "IN" ? "in" : "out"} ${tm(rec.at)}`); }
@@ -202,7 +210,7 @@ export function makeClock(X) {
 
   function adminHtml() { const L = locs(), S = C.staff || [], E = (X.emps() || []).filter(e => e.active !== false).sort((a, b) => a.name.localeCompare(b.name));
     const D = draft || L, same = D.filter(l => l.lat != null).some((a, i, A) => A.some((b, j) => j > i && distM(a, b) < 20));
-    return `<h2 class="sheet-h">Clocking places <small>admin</small></h2><p class="note">Add as many places as you need. Type or paste the coordinates (e.g. <b>-25.677571, 27.224534</b>, or a Google Maps link), or stand at the place and tap "Use where I am". The radius is how far from that point people may clock, in metres.</p>
+    return `<h2 class="sheet-h">Clocking places <small>admin</small></h2><p class="note">Add as many places as you need. Type or paste the coordinates (e.g. <b>-25.677571, 27.224534</b>, or a Google Maps link), or stand at the place and tap "Use where I am". The radius is how far from that point people may clock, in metres (500 m at most). Anyone further away, or whose face does not match, is not clocked.</p>
       <div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Place</th><th style="text-align:left">Coordinates</th><th>Radius (m)</th><th></th></tr></thead><tbody>${D.map(l => `<tr><td><input data-ln="${l.id}" value="${esc(l.name)}" style="width:150px" placeholder="e.g. Rompad"></td><td><input data-ll="${l.id}" value="${l.lat != null ? l.lat + ", " + l.lng : ""}" placeholder="latitude, longitude or Maps link" style="width:250px">${l.lat != null ? ` <a class="note" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${l.lat},${l.lng}">check on map</a>` : ""}</td><td><input data-lr="${l.id}" inputmode="numeric" value="${l.radius}" style="width:70px"></td><td style="white-space:nowrap"><button class="btn sm" data-here="${l.id}">Use where I am</button> <button class="btn sm" data-rmloc="${l.id}">Remove</button></td></tr>`).join("")}</tbody></table></div>
       ${same ? '<p class="note" style="color:var(--bad)">Two places have the same coordinates. Set each place to its own location (stand at that place, or paste its coordinates).</p>' : ""}
       <div class="bar" style="margin-top:8px"><button class="btn" id="ckAddLoc">+ Add a clocking place</button><label class="note">Weak GPS above <input id="ckAcc" inputmode="numeric" value="${maxAcc()}" style="width:60px"> m</label><label class="note">Face match strictness <select id="ckThr">${[["0.45", "Strict"], ["0.5", "Normal"], ["0.55", "Easier (dust, PPE)"]].map(([v, t]) => `<option value="${v}" ${String(thr()) === v ? "selected" : ""}>${t}</option>`).join("")}</select></label><button class="btn gold" id="ckSaveLoc">Save clocking places</button></div>
@@ -216,7 +224,7 @@ export function makeClock(X) {
       <p class="note">Face matching runs on the phone with an open-source scanner, so there is no cost. Only a face template (128 numbers) is kept, never a photo. A phone cannot tell a fake-GPS app apart for certain; weak GPS is flagged and every approval is logged with who approved it and why.</p>`; }
   function wireAdmin(main, rerender) {
     const readDraft = () => (draft || locs()).map(l => { const ll = parseCoords(main.querySelector(`[data-ll="${l.id}"]`)?.value), r = parseInt(main.querySelector(`[data-lr="${l.id}"]`)?.value, 10);
-      return { id: l.id, name: (main.querySelector(`[data-ln="${l.id}"]`)?.value || "").trim() || l.name, lat: ll ? +ll.lat.toFixed(6) : null, lng: ll ? +ll.lng.toFixed(6) : null, radius: r > 0 ? r : 150, bad: !ll && !!(main.querySelector(`[data-ll="${l.id}"]`)?.value || "").trim() }; });
+      return { id: l.id, name: (main.querySelector(`[data-ln="${l.id}"]`)?.value || "").trim() || l.name, lat: ll ? +ll.lat.toFixed(6) : null, lng: ll ? +ll.lng.toFixed(6) : null, radius: r > 0 ? Math.min(r, 500) : 150, bad: !ll && !!(main.querySelector(`[data-ll="${l.id}"]`)?.value || "").trim() }; });
     main.querySelectorAll("[data-here]").forEach(b => b.onclick = () => { b.textContent = "Finding…"; getPos().then(p => { const id = b.dataset.here; main.querySelector(`[data-ll="${id}"]`).value = p.coords.latitude.toFixed(6) + ", " + p.coords.longitude.toFixed(6); b.textContent = `Got it (±${Math.round(p.coords.accuracy)} m)`; }, e => { b.textContent = "Use where I am"; alert(posError(e)); }); });
     document.getElementById("ckAddLoc").onclick = () => { draft = readDraft(); draft.push({ id: "p" + Date.now().toString(36), name: "", lat: null, lng: null, radius: 150 }); rerender(); setTimeout(() => { const L = main.querySelectorAll("[data-ln]"); L[L.length - 1]?.focus(); }, 50); };
     main.querySelectorAll("[data-rmloc]").forEach(b => b.onclick = () => { const used = (C.staff || []).filter(s => (s.locations || []).includes(b.dataset.rmloc)).length;
