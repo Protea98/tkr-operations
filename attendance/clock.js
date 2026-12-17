@@ -191,7 +191,7 @@ export function makeClock(X) {
       const consent = document.getElementById("ckConsent").checked;
       try { await fb.setDoc(fb.doc(fs, "attStaff", em), { email: em, empId: e.id, name: e.name, number: e.number || "", sheet: e.sheet || "", locations: al, requireFace: true, active: true, by: X.email(), at: Date.now(), ...(consent ? { consentAt: Date.now(), consentBy: X.email() } : {}) }, { merge: true });
         msg.textContent = `${e.name} can now sign in with username "${em.replace("@mgr.tkroperations.app", "")}". ${note} Give them the password yourself.`; document.getElementById("ckPw").value = ""; }
-      catch (err) { msg.textContent = "Not saved: " + (err.message || "try again"); } };
+      catch (err) { msg.textContent = String(err && (err.code || err.message)).includes("permission") ? `Not saved: the Firestore rules for clocking are not published yet. Publish firestore-rules.txt in Firebase, then tap Give access again for ${e.name} (the same username keeps its password).` : "Not saved: " + (err.message || "try again"); } };
     main.querySelectorAll("[data-rmst]").forEach(b => b.onclick = async () => { if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Tap again to remove"; b.classList.add("gold"); return; }
       try { await fb.deleteDoc(fb.doc(fs, "attStaff", b.dataset.rmst)); await fb.deleteDoc(fb.doc(fs, "attFaces", b.dataset.rmst)).catch(() => {}); toast("Access and face template removed"); } catch (e) { toast("Not saved: " + (e.message || "try again")); } });
     main.querySelectorAll("[data-enrol]").forEach(b => b.onclick = async () => { const s = (C.staff || []).find(x => x.id === b.dataset.enrol); if (!s) return;
