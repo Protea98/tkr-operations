@@ -1437,7 +1437,25 @@ async function chats14() { const W = e => console.warn(e);
   await bus14().catch(W);
   if (!recs.some(r => r.id === "seed_bus_chat_2026-12-14")) return;
   for (const S of [SH_09D, SH_09N, SH_10D, SH_10N, SH_11D, SH_11N, SH_12D, SH_12N, SH_13D, SH_13N]) await seedShiftFrom(S).catch(W);
-  await now14().catch(W); await fixClose14().catch(W); await chats15().catch(W); await chats17().catch(W); }
+  await now14().catch(W); await fixClose14().catch(W); await chats15().catch(W); await chats17().catch(W); await metersFR17().catch(W); }
+/* hour meters from the signed rockbreaker fleet reports (start hr / stop hr) for the shifts the chats have no openings and closings for, checked against the pre-use checklist SMR readings */
+const MFR = `01D 015 12 20|01D 017 13364 13367|01D 019 4562 4563|01D 021 1176 1184|01N 015 21 29|01N 019 4564 4571|01N 020 10992 11001|01N 021 1185 1193
+|02D 011 8380 8380|02D 015 29 34|02D 017 13367 13372|02D 019 4571 4572|02D 020 11001 11001|02D 021 1193 1201|02N 011 8380 8380|02N 015 34 41|02N 017 13372 13372|02N 019 4571 4576|02N 020 11001 11008|02N 021 1202 1208
+|03D 011 8380 8380|03D 015 41 42|03D 017 13372 13377|03D 019 4576 4580|03D 020 11009 11011|03D 021 1208 1218|03N 015 42 46|03N 019 4580 4582|03N 020 11012 11022|03N 021 1219 1228
+|04D 011 8380 8380|04D 015 47 53|04D 017 13372 13372|04D 019 4576 4576|04D 020 11029 11030|04D 021 1229 1238|04N 011 8383 8388|04N 015 54 63|04N 017 13372 13372|04N 019 4583 4584|04N 020 11031 11040|04N 021 1240 1249
+|09D 011 8460 8468|09D 015 136 144|09D 017 13389 13390|09D 020 11092 11099|09D 022 16 17|09N 011 8468 8477|09N 015 145 155|09N 017 13390 13397|09N 020 11099 11108|09N 022 17 27
+|10D 011 8478 8484|10D 015 156 164|10D 017 13398 13398|10D 020 11108 11114|10D 021 1313 1315|10D 022 27 35|10N 011 8484 8493|10N 015 164 174|10N 017 13398 13398|10N 020 11114 11123|10N 021 1315 1324|10N 022 35 44
+|11D 011 8493 8500|11D 015 175 183|11D 017 13399 13405|11D 019 4576 4576|11D 020 11123 11126|11D 021 1324 1333|11D 022 45 52|11N 011 8501 8509|11N 015 187 196|11N 017 13405 13412|11N 020 11126 11136|11N 022 52 61
+|12D 011 8511 8516|12D 017 13412 13419|12D 019 4585 4586|12D 020 11136 11142|12D 021 1333 1341|12D 022 61 67|12N 011 8516 8521|12N 015 192 195|12N 017 13419 13424|12N 020 11142 11151|12N 021 1341 1347|12N 022 68 74
+|13D 022 74 86|13N 022 86 92|14D 022 92 101`.split("|").map(s => s.trim().split(" "));
+async function metersFR17() { const KEY = "seed_meters_fleetreports_2026-12-17"; if (recs.some(r => r.id === KEY) || !sync.fullAt || seeding) return; seeding = true;
+  try { const keep = undo.slice(), AD = "Admin"; let n = 0;
+    for (const [k, m3, o, c] of MFR) { const d = `2026-12-${k.slice(0, 2)}`, sh = k[2] === "D" ? "Day" : "Night", mc = "TKRH" + m3, id = `hr_${d}_${mc}`;
+      const rec = recs.find(r => r.id === id) || { id, kind: "hr", ym: d.slice(0, 7), date: d, machine: mc, cells: {} }, mt = { ...(rec.meter || {}) }, cur = mt[sh] || {};
+      if (+cur.open === +o && +cur.close === +c && cur.open !== "" && cur.close !== "") continue;
+      mt[sh] = { ...cur, open: +o, close: +c }; await put({ ...rec, deleted: false, meter: mt }, null, AD); n++; }
+    await put({ id: KEY, kind: "seed", ym: "setup", at: Date.now(), date: today() }, `Hour meters set by Admin from the signed fleet reports and checked against the pre-use checklists (${n} shifts, 01/12 to 14/12)`, AD);
+    undo = keep; await metaSet("undo", undo).catch(() => {}); bump(); render(); } finally { seeding = false; } }
 /* 14/12 day and night and 15/12 day so far, from the Rompad Supervisor, BREAKDOWN REPORTS, Crusher and TKR Support Fleet chats; a status stays as the last report left it */
 const RB15 = ["TKRH011", "TKRH015", "TKRH017", "TKRH019", "TKRH020", "TKRH021", "TKRH022"];
 const SH_14D = { key: "seed_day_2026-12-14", d: "2026-12-14", sh: "Day", m: {
