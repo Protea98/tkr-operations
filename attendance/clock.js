@@ -208,7 +208,7 @@ export function makeClock(X) {
       <div class="bar" style="margin-top:8px"><button class="btn" id="ckAddLoc">+ Add a clocking place</button><label class="note">Weak GPS above <input id="ckAcc" inputmode="numeric" value="${maxAcc()}" style="width:60px"> m</label><label class="note">Face match strictness <select id="ckThr">${[["0.45", "Strict"], ["0.5", "Normal"], ["0.55", "Easier (dust, PPE)"]].map(([v, t]) => `<option value="${v}" ${String(thr()) === v ? "selected" : ""}>${t}</option>`).join("")}</select></label><button class="btn gold" id="ckSaveLoc">Save clocking places</button></div>
       <h2 class="sheet-h">Employee access <small>${S.length} can clock</small></h2>
       <form class="form" id="ckAdd"><label>Employee<select id="ckEmp" required><option value="">Choose…</option>${E.map(e => `<option value="${esc(e.id)}">${esc(e.name)}${e.number ? " · " + esc(e.number) : ""}</option>`).join("")}</select></label>
-        <label>Username<input id="ckUser" autocapitalize="none" placeholder="their company number" required></label><label>Password<input id="ckPw" type="text" minlength="6" placeholder="at least 6 characters" required></label>
+        <label>Username<input id="ckUser" autocapitalize="none" placeholder="their company number" required></label><label>Password<input id="ckPw" type="text" placeholder="6+ characters, or empty if they already have one"></label>
         <fieldset style="border:0;padding:0;margin:0"><legend class="note">May clock at</legend>${L.map(l => `<label class="note" style="display:inline-flex;gap:6px;margin-right:12px"><input type="checkbox" data-al="${l.id}" checked> ${esc(l.name)}</label>`).join("")}</fieldset>
         <label class="note" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ckConsent"> Signed POPIA consent for the face scan is on file</label>
         <div style="display:flex;align-items:end"><button class="btn gold" type="submit">Give access</button></div></form><p class="note" id="ckAMsg" role="status">${esc(aMsg)}</p>
@@ -228,15 +228,19 @@ export function makeClock(X) {
     const emp = document.getElementById("ckEmp"); emp.onchange = () => { const e = (X.emps() || []).find(x => x.id === emp.value); if (e && e.number) document.getElementById("ckUser").value = String(e.number).toLowerCase().replace(/[^a-z0-9]/g, ""); };
     document.getElementById("ckAdd").onsubmit = async ev => { ev.preventDefault(); const msgEl = document.getElementById("ckAMsg"), msg = { set textContent(t) { aMsg = t; const el = document.getElementById("ckAMsg"); if (el) el.textContent = t; } }, e = (X.emps() || []).find(x => x.id === emp.value);
       const user = document.getElementById("ckUser").value.trim(), pw = document.getElementById("ckPw").value, al = [...main.querySelectorAll("[data-al]")].filter(c => c.checked).map(c => c.dataset.al);
-      if (!e) { msg.textContent = "Choose the employee."; return; } if (pw.length < 6) { msg.textContent = "The password must be at least 6 characters."; return; } if (!al.length) { msg.textContent = "Tick at least one office."; return; }
+      if (!e) { msg.textContent = "Choose the employee."; return; } if (pw && pw.length < 6) { msg.textContent = "The password must be at least 6 characters (or leave it empty if they already have a sign-in)."; return; } if (!al.length) { msg.textContent = "Tick at least one office."; return; }
       const em = user.includes("@") ? user.toLowerCase() : user.toLowerCase().replace(/[^a-z0-9]/g, "") + "@mgr.tkroperations.app"; msg.textContent = "Giving access…"; let note = "";
-      const tmp = fb.initializeApp(X.firebaseConfig, "staff-" + Date.now());
-      try { await fb.createUserWithEmailAndPassword(fb.getAuth(tmp), em, pw); note = "Their sign-in is made."; }
-      catch (err) { if (err && err.code === "auth/email-already-in-use") note = "That username already had a sign-in, so its old password stays."; else { msg.textContent = "The sign-in couldn't be made: " + (err.message || "try again"); fb.deleteApp(tmp).catch(() => {}); return; } }
-      fb.deleteApp(tmp).catch(() => {});
+      /* make the sign-in (tries twice when the signal drops); the access is saved even when the sign-in can't be made right now */
+      let signFail = "";
+      if (pw) { for (let t = 0; t < 2 && !note; t++) { const tmp = fb.initializeApp(X.firebaseConfig, "staff-" + Date.now() + t);
+          try { await fb.createUserWithEmailAndPassword(fb.getAuth(tmp), em, pw); note = "Their sign-in is made."; signFail = ""; }
+          catch (err) { const c = (err && err.code) || ""; if (c === "auth/email-already-in-use") note = "That username already had a sign-in, so its old password stays.";
+            else signFail = c.includes("network") ? "The sign-in couldn't be made: no connection to Firebase (check the signal or Wi-Fi, then tap Give access again)." : "The sign-in couldn't be made: " + (err.message || "try again"); }
+          fb.deleteApp(tmp).catch(() => {}); if (signFail && !String(signFail).includes("no connection")) break; if (signFail) await new Promise(r => setTimeout(r, 1500)); } }
+      else note = "No password given, so their existing sign-in is used.";
       const consent = document.getElementById("ckConsent").checked;
       try { await fb.setDoc(fb.doc(fs, "attStaff", em), { email: em, empId: e.id, name: e.name, number: e.number || "", sheet: e.sheet || "", locations: al, requireFace: true, active: true, by: X.email(), at: Date.now(), ...(consent ? { consentAt: Date.now(), consentBy: X.email() } : {}) }, { merge: true });
-        msg.textContent = `${e.name} can now sign in with username "${em.replace("@mgr.tkroperations.app", "")}". ${note} Give them the password yourself.`; document.getElementById("ckPw").value = ""; }
+        msg.textContent = signFail ? `${e.name}'s access is saved, but ${signFail.charAt(0).toLowerCase() + signFail.slice(1)}` : `${e.name} can now sign in with username "${em.replace("@mgr.tkroperations.app", "")}". ${note}${pw ? " Give them the password yourself." : ""}`; if (!signFail) document.getElementById("ckPw").value = ""; }
       catch (err) { msg.textContent = String(err && (err.code || err.message)).includes("permission") ? `Not saved: the Firestore rules for clocking are not published yet. Publish firestore-rules.txt in Firebase, then tap Give access again for ${e.name} (the same username keeps its password).` : "Not saved: " + (err.message || "try again"); } };
     main.querySelectorAll("[data-rmst]").forEach(b => b.onclick = async () => { if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Tap again to remove"; b.classList.add("gold"); return; }
       try { await fb.deleteDoc(fb.doc(fs, "attStaff", b.dataset.rmst)); await fb.deleteDoc(fb.doc(fs, "attFaces", b.dataset.rmst)).catch(() => {}); toast("Access and face template removed"); } catch (e) { toast("Not saved: " + (e.message || "try again")); } });
