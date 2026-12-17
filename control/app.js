@@ -2511,7 +2511,7 @@ async function clickH(ev) {
   const vb = ev.target.closest("[data-view],[data-unview]");
   if (ev.target.closest("[data-wbopen]")) { wbOpen = true; render(); return; }
   if (vb) { viewer = !!vb.dataset.view; if (!viewer) { pinFor = null; adminStep = ""; } render(); if (viewer) syncNow(false).then(() => { if (viewer && !me) render(); }); return; }
-  if (!me) { if (viewer) { if (sheetClick(ev, app)) return; const b = ev.target.closest("[data-sh],[data-wbm],[data-tab],[data-ddl],[data-dview],[data-dzip],[data-fzip],[data-mnav],[data-fsub],[data-docsh],[data-fpick],[data-fm],[data-fday],[data-ft],[data-lib],[data-rpdf],[data-dd],[data-ddm],[data-picdd],[data-mntpdf],[data-dmerge],[data-docsave]"); if (!b) return; } }   // viewing only: nothing can be changed
+  if (!me) { if (viewer) { if (sheetClick(ev, app)) return; const b = ev.target.closest("[data-sh],[data-wbm],[data-tab],[data-ddl],[data-dview],[data-dzip],[data-fzip],[data-mnav],[data-fsub],[data-docsh],[data-fpick],[data-fm],[data-fday],[data-ft],[data-lib],[data-rpdf],[data-dd],[data-ddm],[data-picdd],[data-mntpdf],[data-dmerge],[data-docsave],[data-nowpart],[data-rateym]"); if (!b) return; } }   // viewing only: nothing can be changed
   const hb = ev.target.closest("[data-hcell]"); if (hb) { if (!me) return; cellMenu(hb); return; }
   if (sheetClick(ev, app)) return;
   const ne = ev.target.closest("[data-newev]"); if (ne) { openEv(evForm({}, ne.dataset.newev), "Log breakdown"); return; }
