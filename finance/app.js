@@ -49,6 +49,9 @@ const isAdmin = () => ADMINS.includes(email);
 /* open for exploring: until an admin closes it in Settings, everyone sees and can use every part of Finance without signing in */
 /* the landing page is the material request; everything else is behind the office login (for now any name gets in) */
 let office = lsGet("finOffice") || "";
+/* opened inside another section (Daily Task Board): only the daily document control calendar, no Finance header or tabs */
+const EMBED = new URLSearchParams(location.search).get("only") === "dct";
+if (EMBED) { document.documentElement.classList.add("embed"); try { new ResizeObserver(() => parent.postMessage({ tkrDctH: document.documentElement.scrollHeight }, location.origin)).observe(document.body); } catch (e) {} }
 const inOffice = () => !!office || !!(user && !user.isAnonymous);
 const X = () => inOffice() && cfg.explore !== false;
 const isFin = () => isAdmin() || X() || (!!email && (cfg.finance || []).includes(email));
@@ -293,6 +296,7 @@ $("main").addEventListener("focusout", () => setTimeout(() => { if (held) { cons
 function render() {
   held = false;
   if (!user) return;
+  if (EMBED) { $("tabs").innerHTML = ""; $("main").innerHTML = dctView(); return; }
   tabs();
   const m = $("main");
   if (!inOffice()) { m.innerHTML = Q.isOpen() ? Q.view("myreq") : Q.view("req") + `<div style="margin-top:22px">${Q.view("myreq")}</div>`; return; }

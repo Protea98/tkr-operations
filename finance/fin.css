@@ -113,3 +113,8 @@ tfoot td{border-top:2px solid var(--line)}
 .dacts{display:flex;gap:6px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
 .dacts .dvw{min-height:36px}
 @media (max-width:600px){.dslot .dacts{grid-column:1/-1;justify-content:flex-start}}
+
+/* embedded in the Daily Task Board */
+html.embed .band,html.embed .tkr-back,html.embed #tabs{display:none!important}
+html.embed body{background:transparent}
+html.embed .wrap{padding-top:0}

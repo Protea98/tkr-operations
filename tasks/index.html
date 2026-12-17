@@ -27,6 +27,8 @@
 </div></div>
 
 <div class="wrap">
+  <nav class="tbtabs" id="tbTabs" role="tablist"><button role="tab" data-tb="tasks" aria-selected="true">Tasks</button><button role="tab" data-tb="dct" aria-selected="false">Document control</button></nav>
+  <section id="dctBox" hidden><iframe id="dctFrame" title="Daily document control" style="width:100%;min-height:900px;border:0;display:block"></iframe></section>
   <div id="net" class="netbar" hidden></div>
   <div class="strip">
     <div>
@@ -137,6 +139,16 @@
 </div>
 <div class="toast" id="toast" hidden></div>
 <script type="module" src="app.js"></script>
+<script>
+/* Tasks or the daily document control calendar (the same one as in Finance, shown here) */
+(function(){const T=document.getElementById("tbTabs"),box=document.getElementById("dctBox"),fr=document.getElementById("dctFrame"),wrap=T.parentElement;
+  const show=k=>{T.querySelectorAll("button").forEach(b=>b.setAttribute("aria-selected",b.dataset.tb===k));
+    [...wrap.children].forEach(el=>{if(el===T||el===box)return;if(k==="dct"){if(!el.hidden){el.dataset.tbHid="1";el.hidden=true}}else if(el.dataset.tbHid){el.hidden=false;delete el.dataset.tbHid}});
+    box.hidden=k!=="dct";if(k==="dct"&&!fr.src)fr.src="../finance/?only=dct";document.querySelector(".datenav").style.visibility=k==="dct"?"hidden":"";try{localStorage.setItem("tkr-tb-tab",k)}catch(e){}};
+  T.onclick=e=>{const b=e.target.closest("button");if(b)show(b.dataset.tb)};
+  addEventListener("message",e=>{if(e.origin===location.origin&&e.data&&e.data.tkrDctH)fr.style.height=Math.max(600,e.data.tkrDctH+20)+"px"});
+  let k="tasks";try{k=localStorage.getItem("tkr-tb-tab")||"tasks"}catch(e){}if(k==="dct")show("dct");})();
+</script>
 <script src="../lib/nav.js"></script>
 </body>
 </html>
