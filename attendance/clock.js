@@ -75,12 +75,13 @@ export function makeClock(X) {
         try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false }); }
         catch (e) { return done(new Error(e && (e.name === "NotAllowedError" || e.name === "SecurityError") ? permHelp("camera") : "The camera could not open. Close other apps using the camera and try again.")); }
         const v = wrap.querySelector("#ckVid"); v.srcObject = stream; await v.play().catch(() => {});
-        const opt = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
+        /* a cap or hard hat shades the forehead and eyes, so the detector accepts a weaker face and looks closer every second frame */
+        const optA = new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.3 }), optB = new faceapi.TinyFaceDetectorOptions({ inputSize: 512, scoreThreshold: 0.25 }); let fr = 0;
         let base = null, closed = false, blink = false, nx0 = null, left = false, right = false, live = false; const t0 = Date.now(), got = [];
-        wrap.querySelector("#ckHint").textContent = "Look at the camera with good light. Take off sunglasses; a helmet can stay on if your face shows.";
+        wrap.querySelector("#ckHint").textContent = "Look at the camera with good light. Take off sunglasses. A cap or hard hat can stay on – tilt it up a little if your eyes are in shadow.";
         const loop = async () => { if (stop) return;
           if (Date.now() - t0 > 45000) return done(new Error("timeout"));
-          let r = null; try { r = await faceapi.detectSingleFace(v, opt).withFaceLandmarks(); } catch (e) {}
+          const opt = (fr++ % 2) ? optB : optA; let r = null; try { r = await faceapi.detectSingleFace(v, opt).withFaceLandmarks(); } catch (e) {}
           if (stop) return;
           if (!r) { step("No face found – hold the phone in front of your face."); wrap.querySelector("#ckRing").className = "clk-ring"; timer = setTimeout(loop, 150); return; }
           wrap.querySelector("#ckRing").className = "clk-ring on";
@@ -152,11 +153,11 @@ export function makeClock(X) {
         if (me.requireFace === false) { rec.face = "not required"; }
         else { const F = await fb.getDoc(fb.doc(fs, "attFaces", me.email)).catch(() => null);
           if (!F || !F.exists()) { flags.push("Face not enrolled"); rec.face = "not enrolled"; }
-          else { const tmpl = F.data().desc; let best = 9, tries = 0, live = "";
+          else { const FD = F.data(), T = [FD.desc, ...(FD.more || []).map(m => m.desc)].filter(Boolean); let best = 9, tries = 0, live = "";
             while (tries < 3) { tries++; msg(`Face scan ${tries} of 3…`);
               let s; try { s = await scanFace(`Clock ${dir === "IN" ? "in" : "out"} · face scan`, tries > 1 ? "Try again: face the camera straight, in good light." : ""); }
               catch (e) { if (e.message === "cancel") { msg("Clocking cancelled."); return; } if (e.message !== "timeout") { msg(e.message); return; } continue; }
-              live = s.live; best = Math.min(best, eDist(s.desc, tmpl)); if (best <= thr()) break; }
+              live = s.live; best = Math.min(best, ...T.map(t => eDist(s.desc, t))); if (best <= thr()) break; }
             rec.score = +best.toFixed(3); rec.tries = tries; rec.live = live;
             rec.score = best >= 9 ? null : rec.score;
             if (best >= 9) { await save({ ...rec, status: "rejected", face: "no scan", why: "No live face scan" }); msg("NOT CLOCKED – no live face scan. Face the camera in good light and blink."); return; }
@@ -221,7 +222,7 @@ export function makeClock(X) {
         <fieldset style="border:0;padding:0;margin:0"><legend class="note">May clock at</legend>${L.map(l => `<label class="note" style="display:inline-flex;gap:6px;margin-right:12px"><input type="checkbox" data-al="${l.id}" checked> ${esc(l.name)}</label>`).join("")}</fieldset>
         <label class="note" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ckConsent"> Signed POPIA consent for the face scan is on file</label>
         <div style="display:flex;align-items:end"><button class="btn gold" type="submit">Give access</button></div></form><p class="note" id="ckAMsg" role="status">${esc(aMsg)}</p>
-      ${S.length ? `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Employee</th><th style="text-align:left">Username</th><th style="text-align:left">Offices</th><th style="text-align:left">Face</th><th></th></tr></thead><tbody>${S.map(s => `<tr><td><b>${esc(s.name)}</b><br><small class="note">${esc(s.number || "")}</small></td><td>${esc(userOf(s))}</td><td>${(s.locations || []).map(id => esc((L.find(l => l.id === id) || {}).name || id)).join(", ")}</td><td>${s.enrolled ? `Enrolled ${dmy(isoD(new Date(s.enrolled)))}` : s.consentAt ? '<span style="color:var(--gold)">Not enrolled</span>' : '<span style="color:var(--bad)">No consent</span>'}</td><td style="white-space:nowrap"><button class="btn sm ${s.enrolled ? "" : "gold"}" data-enrol="${esc(s.id)}">${s.enrolled ? "Enrol again" : "Enrol face"}</button> <button class="btn sm" data-pw="${esc(s.id)}">Set password</button> <button class="btn sm" data-rmst="${esc(s.id)}">Remove</button></td></tr>`).join("")}</tbody></table></div>` : '<p class="note">No employees can clock yet.</p>'}
+      ${S.length ? `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Employee</th><th style="text-align:left">Username</th><th style="text-align:left">Offices</th><th style="text-align:left">Face</th><th></th></tr></thead><tbody>${S.map(s => `<tr><td><b>${esc(s.name)}</b><br><small class="note">${esc(s.number || "")}</small></td><td>${esc(userOf(s))}</td><td>${(s.locations || []).map(id => esc((L.find(l => l.id === id) || {}).name || id)).join(", ")}</td><td>${s.enrolled ? `Enrolled ${dmy(isoD(new Date(s.enrolled)))}` : s.consentAt ? '<span style="color:var(--gold)">Not enrolled</span>' : '<span style="color:var(--bad)">No consent</span>'}</td><td style="white-space:nowrap"><button class="btn sm ${s.enrolled ? "" : "gold"}" data-enrol="${esc(s.id)}">${s.enrolled ? "Enrol again" : "Enrol face"}</button>${s.enrolled ? ` <button class="btn sm" data-enrolcap="${esc(s.id)}" title="Scan them again wearing a cap, hard hat or PPE so they are recognised in it">+ Cap / PPE scan${s.extraScans ? " (" + s.extraScans + ")" : ""}</button>` : ""} <button class="btn sm" data-pw="${esc(s.id)}">Set password</button> <button class="btn sm" data-rmst="${esc(s.id)}">Remove</button></td></tr>`).join("")}</tbody></table></div>` : '<p class="note">No employees can clock yet.</p>'}
       <p class="note">Face matching runs on the phone with an open-source scanner, so there is no cost. Only a face template (128 numbers) is kept, never a photo. A phone cannot tell a fake-GPS app apart for certain; weak GPS is flagged and every approval is logged with who approved it and why.</p>`; }
   function wireAdmin(main, rerender) {
     const readDraft = () => (draft || locs()).map(l => { const ll = parseCoords(main.querySelector(`[data-ll="${l.id}"]`)?.value), r = parseInt(main.querySelector(`[data-lr="${l.id}"]`)?.value, 10);
@@ -270,11 +271,22 @@ export function makeClock(X) {
       catch (err) { toast("Not saved: " + (err.message || "try again")); b.disabled = false; b.textContent = "Set password"; } });
     main.querySelectorAll("[data-rmst]").forEach(b => b.onclick = async () => { if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Tap again to remove"; b.classList.add("gold"); return; }
       try { await fb.deleteDoc(fb.doc(fs, "attStaff", b.dataset.rmst)); await fb.deleteDoc(fb.doc(fs, "attFaces", b.dataset.rmst)).catch(() => {}); toast("Access and face template removed"); } catch (e) { toast("Not saved: " + (e.message || "try again")); } });
+    /* extra face templates (with a cap, hard hat, glasses): clocking matches against the closest one */
+    main.querySelectorAll("[data-enrolcap]").forEach(b => b.onclick = async () => { const s = (C.staff || []).find(x => x.id === b.dataset.enrolcap); if (!s) return;
+      try { const F = await fb.getDoc(fb.doc(fs, "attFaces", s.id)); if (!F.exists()) { toast("Enrol the face first."); return; } const FD = F.data(), more = FD.more || [];
+        const L = []; for (let i = 0; i < 2; i++) { const r = await scanFace(`${s.name} with cap / PPE (${i + 1} of 2)`, `${s.name} wears the cap or hard hat they work in. They blink or turn their head.`); L.push(r.desc); }
+        if (eDist(L[0], L[1]) > 0.55) { toast("The two scans don't look like the same face. Try again in better light."); return; }
+        const d = avg(L), near = Math.min(...[FD.desc, ...more.map(m => m.desc)].map(t => eDist(d, t)));
+        if (near > 0.68) { toast(`This doesn't look like ${s.name}'s enrolled face. Not saved.`); return; }
+        const next = [...more, { desc: d.map(v => +v.toFixed(5)), at: Date.now(), by: X.email() }].slice(-4);
+        await fb.setDoc(fb.doc(fs, "attFaces", s.id), { more: next }, { merge: true }); await fb.setDoc(fb.doc(fs, "attStaff", s.id), { extraScans: next.length }, { merge: true });
+        toast(`Saved: ${s.name} will now be recognised in the cap / PPE.`); }
+      catch (e) { if (e.message !== "cancel") toast(e.message === "timeout" ? "No live face found. Try again in better light." : e.message); } });
     main.querySelectorAll("[data-enrol]").forEach(b => b.onclick = async () => { const s = (C.staff || []).find(x => x.id === b.dataset.enrol); if (!s) return;
       if (!s.consentAt) { if (!confirm(`Is ${s.name}'s signed POPIA consent for the face scan on file?`)) return; await fb.setDoc(fb.doc(fs, "attStaff", s.id), { consentAt: Date.now(), consentBy: X.email() }, { merge: true }); }
       try { const L = []; for (let i = 0; i < 2; i++) { const r = await scanFace(`Enrol ${s.name} (${i + 1} of 2)`, `Point the camera at ${s.name}'s face. They blink or turn their head.`); L.push(r.desc); }
         if (eDist(L[0], L[1]) > 0.5) { toast("The two scans don't look like the same face. Try again in better light."); return; }
-        await fb.setDoc(fb.doc(fs, "attFaces", s.id), { desc: avg(L).map(v => +v.toFixed(5)), at: Date.now(), by: X.email() });
+        await fb.setDoc(fb.doc(fs, "attFaces", s.id), { desc: avg(L).map(v => +v.toFixed(5)), more: [], at: Date.now(), by: X.email() }); await fb.setDoc(fb.doc(fs, "attStaff", s.id), { extraScans: 0 }, { merge: true });
         await fb.setDoc(fb.doc(fs, "attStaff", s.id), { enrolled: Date.now(), enrolledBy: X.email() }, { merge: true }); toast(`${s.name}'s face is enrolled`); }
       catch (e) { if (e.message !== "cancel") toast(e.message === "timeout" ? "No live face found. Try again in better light." : e.message); } });
   }
