@@ -1442,7 +1442,24 @@ async function chats14() { const W = e => console.warn(e);
   await bus14().catch(W);
   if (!recs.some(r => r.id === "seed_bus_chat_2026-12-14")) return;
   for (const S of [SH_09D, SH_09N, SH_10D, SH_10N, SH_11D, SH_11N, SH_12D, SH_12N, SH_13D, SH_13N]) await seedShiftFrom(S).catch(W);
-  await now14().catch(W); await fixClose14().catch(W); await chats15().catch(W); await chats17().catch(W); await metersFR17().catch(W); await metersFR17b().catch(W); }
+  await now14().catch(W); await fixClose14().catch(W); await chats15().catch(W); await chats17().catch(W); await metersFR17().catch(W); await metersFR17b().catch(W); await fill0108().catch(W); }
+/* 01/12 to 08/12: every hour box still empty gets the status the machine was on – breakdown or maintenance where a logged stop covers the hour
+   (from the BREAKDOWN REPORTS, Rompad Supervisor and Support Fleet chats), otherwise working, as the fleet reports and checklists show
+   (rockbreakers marked operational with hours on the meters). TKRH022 only arrived on site later, so it is not on site until its first hours. */
+async function fill0108() { const KEY = "seed_fill_0108_2026-12-17"; if (recs.some(r => r.id === KEY) || !sync.fullAt || seeding) return; seeding = true;
+  try { const keep = undo.slice(), AD = "Admin", done = [];
+    const firstMs = mc => { let f = Infinity; for (const r of recs) if (r.kind === "hr" && !r.deleted && r.machine === mc && r.date >= "2026-12-01") for (const [h, v] of Object.entries(r.cells || {})) if (v && v !== "-") f = Math.min(f, hStart(r.date, +h)); return f; };
+    const f22 = firstMs("TKRH022"), D1 = toMs("2026-12-01T06:00");
+    if (f22 > D1 && f22 < Infinity && !offAt("TKRH022", D1)) { const r = structuredClone(siteRec()); r.off = r.off || {}; (r.off.TKRH022 = r.off.TKRH022 || []).push({ from: D1, to: f22 });
+      await put(r, null, AD); lkMemo.clear(); done.push(`TKRH022 not on site until ${fmt(ymd(new Date(f22)))} ${tOf(f22)}`); }
+    for (let d = "2026-12-01"; d <= "2026-12-08"; d = addDays(d, 1)) for (const mc of fleet(d).flatMap(([, L]) => L)) {
+      const id = `hr_${d}_${mc}`, rec = recs.find(r => r.id === id) || { id, kind: "hr", ym: d.slice(0, 7), date: d, machine: mc, cells: {} }, cells = { ...(rec.cells || {}) }; let n = 0;
+      for (const h of [...HRS("Day"), ...HRS("Night")]) { const v = cells[h]; if (v && v !== "-") continue; const a = hStart(d, h), b = a + 36e5; if (offAt(mc, a)) continue; let t = "OP";
+        for (const e of downEvs(mc)) { if (Math.min(b, evEnd(e)) - Math.max(a, toMs(e.start)) >= 30 * 6e4) { t = e.type; break; } }
+        cells[h] = t; n++; }
+      if (n) { await put({ ...rec, deleted: false, cells }, null, AD); done.push(`${mc} ${fmt(d)} ${n}`); } }
+    await put({ id: KEY, kind: "seed", ym: "setup", at: Date.now(), date: today() }, `01/12–08/12 by Admin: empty hour boxes filled with the status each machine was on (${done.length} machine-days)`, AD);
+    undo = keep; await metaSet("undo", undo).catch(() => {}); availSent.at = 0; bump(); render(); } finally { seeding = false; } }
 /* 15/12 and 16/12 fleet reports: TKRH022 15/12 night closed 131 (the openings report's 136 was wrong, day shift opened 132), TKRH020 16/12 night 11201–11201 (broken down), TKRH020 15/12 day closed 11185 */
 async function metersFR17b() { const KEY = "seed_meters_fleetreports_2026-12-17b"; if (recs.some(r => r.id === KEY) || !recs.some(r => r.id === "seed_night_2026-12-16") || !sync.fullAt || seeding) return; seeding = true;
   try { const keep = undo.slice(), AD = "Admin";
