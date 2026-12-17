@@ -1442,7 +1442,47 @@ async function chats14() { const W = e => console.warn(e);
   await bus14().catch(W);
   if (!recs.some(r => r.id === "seed_bus_chat_2026-12-14")) return;
   for (const S of [SH_09D, SH_09N, SH_10D, SH_10N, SH_11D, SH_11N, SH_12D, SH_12N, SH_13D, SH_13N]) await seedShiftFrom(S).catch(W);
-  await now14().catch(W); await fixClose14().catch(W); await chats15().catch(W); await chats17().catch(W); await metersFR17().catch(W); await metersFR17b().catch(W); await fill0108().catch(W); }
+  await now14().catch(W); await fixClose14().catch(W); await chats15().catch(W); await chats17().catch(W); await metersFR17().catch(W); await metersFR17b().catch(W); await fill0108().catch(W); await rb0105().catch(W); }
+/* 01/12 06:00 to 05/12 06:00, rockbreakers, from the BREAKDOWN REPORTS and Rompad Supervisor chats (every status report, booking and booking back).
+   Every hour box and stop in that window is set from the chat. A machine reported operational with 0 hours on standby is standby (not in use), not a breakdown.
+   Breakdowns still going at 05/12 06:00 (TKRH017 joystick from 04/12 10:17, TKRH019 hammer from 04/12 10:24) stay as they are. */
+const RB0105 = { A: "2026-12-01T06:00", B: "2026-12-05T06:00", ev: {
+  TKRH011: [["BD", "2026-12-01T06:00", "2026-12-05T00:19", "Track dislodged – booked back to production 00:19 on 05/12"]],
+  TKRH015: [["PM", "2026-12-02T08:25", "2026-12-02T09:31", "Daily inspection, booked back 09:31 and trammed to the Voyager stockpile"],
+    ["BD", "2026-12-03T07:33", "2026-12-04T00:30", "Leaking hydraulic oil on the pipe connected to the hammer – new pipe made at Western Hose, e-stop cable positioned and lined; booked back 00:30"],
+    ["BD", "2026-12-04T07:52", "2026-12-04T09:40", "Broken arm rest, unstable brake pedal and e-stop – fixed, booked back 09:40"]],
+  TKRH017: [["BD", "2026-12-01T06:00", "2026-12-01T07:50", "O-ring burst/worn out (from 01:53) – mechanic busy on the machine"],
+    ["PM", "2026-12-01T07:50", "2026-12-01T12:05", "Daily service, then weekly service – booked back 12:05"],
+    ["BD", "2026-12-01T15:56", "2026-12-01T19:40", "Moil lock pin protector dislodged – boilermaker welded it, booked back 19:40"],
+    ["NU", "2026-12-01T19:40", "2026-12-02T06:00", "Standby"], ["NU", "2026-12-02T18:00", "2026-12-03T06:00", "Standby (fleet report: operational, 0 hours)"],
+    ["PM", "2026-12-03T19:50", "2026-12-04T02:19", "Daily inspections"], ["NU", "2026-12-04T02:19", "2026-12-04T08:14", "Standby"],
+    ["PM", "2026-12-04T08:14", "2026-12-04T10:17", "Daily service"]],
+  TKRH019: [["BD", "2026-12-02T11:12", "2026-12-02T15:29", "Hammer has no breaking power – mechanics attended, operational 15:29"],
+    ["BD", "2026-12-03T23:04", "2026-12-04T10:24", "Leaking hydraulic oil inside the hammer"]],
+  TKRH020: [["NU", "2026-12-01T06:00", "2026-12-01T18:00", "Standby"], ["NU", "2026-12-02T06:00", "2026-12-02T18:00", "Standby"],
+    ["PM", "2026-12-03T07:39", "2026-12-03T15:57", "1000-hour service"], ["PM", "2026-12-04T19:35", "2026-12-04T20:45", "Daily inspection – booked back 20:45"],
+    ["BD", "2026-12-05T03:22", "2026-12-05T03:57", "Leaking hydraulic oil on the pipe connected to the hammer – booked back 03:57"]],
+  TKRH021: [["PM", "2026-12-01T19:42", "2026-12-01T23:11", "Moil changed at the workshop, boilermaker welding"],
+    ["PM", "2026-12-02T08:25", "2026-12-02T14:38", "Hammer greasing, hammer bolts tightened"],
+    ["PM", "2026-12-03T08:42", "2026-12-03T09:34", "Edge tech busy with the COC"]] } };
+async function rb0105() { const KEY = "seed_rb_chat_0105_2026-12-17"; if (recs.some(r => r.id === KEY) || !recs.some(r => r.id === "seed_fill_0108_2026-12-17") || !sync.fullAt || seeding) return; seeding = true;
+  try { const keep = undo.slice(), AD = "Admin", A = toMs(RB0105.A), B = toMs(RB0105.B), lines = [];
+    for (const [mc, L] of Object.entries(RB0105.ev)) {
+      for (const e of evsOf(mc).filter(e => ["BD", "PM", "SB", "NU"].includes(e.type) && !e.deleted)) { const s0 = toMs(e.start), e0 = e.end ? toMs(e.end) : Infinity;
+        if (e0 <= A || s0 >= B) continue;
+        if (s0 < A) { await put({ ...e, end: isoOf(A), endBy: AD }, null, AD); continue; }
+        if (e0 > B) continue;   // still going after 05/12 06:00: kept as it is
+        await put({ ...e, deleted: true }, null, AD); }
+      for (const [qi, [t, st, en, why]] of L.entries()) await put({ id: `ev_rb0105_${mc}_${qi}`, kind: "ev", ym: st.slice(0, 7), machine: mc, group: groupOf(mc), type: t, start: st, end: en, endBy: AD, reason: why }, null, AD);
+      lkMemo.clear(); const E = evsOf(mc).filter(e => ["BD", "PM", "NU", "SB"].includes(e.type) && !e.deleted);
+      for (let d = "2026-12-01"; d <= "2026-12-04"; d = addDays(d, 1)) { const id = `hr_${d}_${mc}`, rec = recs.find(r => r.id === id) || { id, kind: "hr", ym: d.slice(0, 7), date: d, machine: mc, cells: {} }, cells = { ...(rec.cells || {}) };
+        for (const h of [...HRS("Day"), ...HRS("Night")]) { const a = hStart(d, h), b = a + 36e5; if (a < A || a >= B) continue; let t = "OP", best = 0;
+          for (const e of E) { const o = Math.min(b, evEnd(e)) - Math.max(a, toMs(e.start)); if (o >= 30 * 6e4 && o > best) { best = o; t = e.type; } }
+          cells[h] = t; }
+        await put({ ...rec, deleted: false, cells }, null, AD); }
+      lines.push(`${mc} ${L.length} stops`); }
+    await put({ id: KEY, kind: "seed", ym: "setup", at: Date.now(), date: today() }, `01/12 06:00–05/12 06:00 rockbreakers set from the BREAKDOWN REPORTS and Rompad Supervisor chats by Admin (${lines.join(", ")}); standby with 0 hours is not in use, not breakdown`, AD);
+    undo = keep; await metaSet("undo", undo).catch(() => {}); availSent.at = 0; lkMemo.clear(); bump(); render(); } finally { seeding = false; } }
 /* 01/12 to 08/12: every hour box still empty gets the status the machine was on – breakdown or maintenance where a logged stop covers the hour
    (from the BREAKDOWN REPORTS, Rompad Supervisor and Support Fleet chats), otherwise working, as the fleet reports and checklists show
    (rockbreakers marked operational with hours on the meters). TKRH022 only arrived on site later, so it is not on site until its first hours. */
