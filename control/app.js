@@ -356,7 +356,7 @@ function dashDayView(d) {
     + hourBoard(d, "Day") + hourBoard(d, "Night")
     + bdDayCard(d) + workbookSection(); }
 /* the live board in four plain parts, one at a time, so it is easy to follow */
-const NOW_PARTS = [["status", "Dashboard", "What is working, what is down and for how long"], ["hours", "Hour by hour", "This shift, hour by hour"], ["sheet", "Day sheets", "The workbook: fill in the hours, like the Excel"], ["reports", "Reports", "Checklists, breakdowns, job cards, availability"]];
+const NOW_PARTS = [["status", "Dashboard", "What is working, what is down and for how long"], ["hours", "Hour by hour", "This shift, hour by hour"], ["sheet", "Day sheets", "The workbook: fill in the hours, like the Excel"], ["reports", "Reports", "Checklists, breakdowns, job cards, availability"], ["rates", "Rates", "What each machine earns at the Tharisa rates"]];
 let nowPart = (() => { try { return localStorage.getItem("cc-now-part") || "status"; } catch { return "status"; } })();
 if (!NOW_PARTS.some(x => x[0] === nowPart)) nowPart = "status";
 const nowSwitch = () => `<nav class="nowsw" aria-label="What to show">${NOW_PARTS.map(([k, t, s], i) => `<button type="button" data-nowpart="${k}" aria-pressed="${nowPart === k}"><span class="nn">${i + 1}</span><b>${t}</b><small>${s}</small></button>`).join("")}</nav>`;
@@ -411,7 +411,39 @@ function nowView() {
 
       ${sheet("ulog", "Update log", `<div class="res">${logs.map(l => `<div class="ri"><div class="rt"><b>${new Date(l.at).toTimeString().slice(0, 5)} · ${esc(l.by)}</b><small>${esc(l.what)}</small></div></div>`).join("") || '<p class="muted">No updates yet today.</p>'}</div>`, { icon: icon("hours"), count: logs.length, sub: "every change, with the time and who did it" })}</div>`
     + "" : "")
-    + (P === "sheet" ? workbookSection() : "");
+    + (P === "sheet" ? workbookSection() : "")
+    + (P === "rates" ? ratesView() : "");
+}
+/* Appendix "A" schedule of rates (Tharisa, agreement 1, vendor TKR001), effective 2026/11/01, new 2026/7 rates. Every rockbreaker is priced at the machine-hour rate, every bus at the rate per shift. */
+const RATE_RB = 1779.34, RATE_BUS = 2431.10, RATE_FROM = "2026-11-01";
+const SCHED = [["Shift personnel carrier", [["Busses – shift personnel carrier TKR020 to TKR025", "Rate per shift", 2329.53, 2431.10]]],
+  ["Labour hire (TLB operator)", [["TLB operator (Mon–Fri)", "Per month", 15500, 16175.80], ["TLB operator (Saturday)", "Per Saturday worked", 1000, 1043.60], ["TLB operator (Sunday)", "Per Sunday worked", 1500, 1565.40]]],
+  ["Pecker rental for Pit (managing boulders)", [["Pit project – operator", "Per operator per month", 20000, 20872], ["Pit project – supervisor", "Per month", 35000, 36526], ["Pit project – mechanic", "Per month", 35000, 36526], ["Pit project – rockbreaker", "Per machine hour", 1705, 1779.34]]],
+  ["Contract price", [["Genesis plant", "Per ton", 9.58, 10], ["Voyager plant", "Per ton", 9.58, 10]]]];
+let rateYm = today().slice(0, 7);
+const rands = v => "R " + v.toLocaleString("en-ZA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function ratesView() {
+  const ym = rateYm, last = new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).getDate(), td = today(), days = [];
+  for (let i = 1; i <= last; i++) { const d = `${ym}-${pad(i)}`; if (d <= td && d >= RATE_FROM) days.push(d); }
+  const F = fleet(td), RB = F.filter(([g]) => /rock/i.test(g)).flatMap(([, L]) => L), BUS = F.filter(([g]) => /bus/i.test(g)).flatMap(([, L]) => L);
+  const rb = RB.map(mc => { let h = 0, sh = 0, miss = 0; for (const d of days) { const r = byId(`hr_${d}_${mc}`), M = r && !r.deleted ? r.meter || {} : {};
+      for (const s of ["Day", "Night"]) { const [, b] = shiftWin(d, s); if (b > Date.now()) continue; const m0 = M[s], o = m0 ? Number(m0.open) : NaN, c = m0 ? Number(m0.close) : NaN;
+        if (m0 && m0.open !== "" && m0.close !== "" && Number.isFinite(o) && Number.isFinite(c) && c >= o) { h += c - o; sh++; } else miss++; } }
+    return { mc, h, sh, miss, v: h * RATE_RB }; });
+  const bus = BUS.map(mc => { let n = 0; for (const d of days) for (const s of ["Day", "Night"]) { const [, b] = shiftWin(d, s); if (b > Date.now()) continue; if (shiftSum(mc, d, s).avail > 0) n++; } return { mc, n, v: n * RATE_BUS }; });
+  const tR = rb.reduce((a, x) => a + x.v, 0), tH = rb.reduce((a, x) => a + x.h, 0), tB = bus.reduce((a, x) => a + x.v, 0), tN = bus.reduce((a, x) => a + x.n, 0);
+  const [y0, m0] = ym.split("-").map(Number), prev = m0 === 1 ? `${y0 - 1}-12` : `${y0}-${pad(m0 - 1)}`, next = m0 === 12 ? `${y0 + 1}-01` : `${y0}-${pad(m0 + 1)}`;
+  return `<p class="howto">Tharisa schedule of rates (Appendix "A", effective 01/11/2026, new 2026/7 rates). Every rockbreaker at <b>${rands(RATE_RB)}</b> per machine hour from the hour meters, every bus at <b>${rands(RATE_BUS)}</b> per shift it worked. Amounts exclude VAT.</p>
+    <div class="rtnav"><button type="button" class="ghost sm" data-rateym="${prev}" ${prev < RATE_FROM.slice(0, 7) ? "disabled" : ""}>‹ ${monthName(prev)}</button><b>${monthName(ym)}${ym === td.slice(0, 7) ? " · to date" : ""}</b><button type="button" class="ghost sm" data-rateym="${next}" ${next > td.slice(0, 7) ? "disabled" : ""}>${monthName(next)} ›</button></div>
+    <div class="dnums"><div class="dn g"><small>Rockbreakers</small><b style="font-size:22px">${rands(tR)}</b><em>${hm(tH)} machine hours</em></div><div class="dn g"><small>Buses</small><b style="font-size:22px">${rands(tB)}</b><em>${tN} shifts worked</em></div><div class="dn"><small>Total</small><b style="font-size:22px">${rands(tR + tB)}</b><em>${monthName(ym)}</em></div><div class="dn"><small>Rates</small><b style="font-size:18px">${rands(RATE_RB)}/h</b><em>bus ${rands(RATE_BUS)}/shift</em></div></div>
+    <section class="card"><h3 style="margin:0 0 8px">Rockbreakers · per machine hour</h3><div style="overflow-x:auto"><table class="mini rtab"><thead><tr><th>Machine</th><th class="num">Rate per hour</th><th class="num">Machine hours</th><th class="num">Shifts with meter</th><th class="num">Amount</th></tr></thead><tbody>
+      ${rb.map(x => `<tr><td><b>${esc(x.mc)}</b></td><td class="num">${rands(RATE_RB)}</td><td class="num">${hm(x.h)}</td><td class="num">${x.sh}${x.miss ? ` <small class="muted">(${x.miss} without)</small>` : ""}</td><td class="num"><b>${rands(x.v)}</b></td></tr>`).join("")}
+      <tr class="tot"><td><b>Total</b></td><td></td><td class="num"><b>${hm(tH)}</b></td><td></td><td class="num"><b>${rands(tR)}</b></td></tr></tbody></table></div></section>
+    <section class="card"><h3 style="margin:0 0 8px">Buses · per shift</h3><div style="overflow-x:auto"><table class="mini rtab"><thead><tr><th>Bus</th><th class="num">Rate per shift</th><th class="num">Shifts worked</th><th class="num">Amount</th></tr></thead><tbody>
+      ${bus.map(x => `<tr><td><b>${esc(x.mc)}</b></td><td class="num">${rands(RATE_BUS)}</td><td class="num">${x.n}</td><td class="num"><b>${rands(x.v)}</b></td></tr>`).join("")}
+      <tr class="tot"><td><b>Total</b></td><td></td><td class="num"><b>${tN}</b></td><td class="num"><b>${rands(tB)}</b></td></tr></tbody></table></div><p class="muted" style="margin:8px 0 0">A shift counts as worked when the bus was available for any part of it.</p></section>
+    <section class="card"><h3 style="margin:0 0 8px">Schedule of rates</h3><div style="overflow-x:auto"><table class="mini rtab"><thead><tr><th>Description</th><th>Unit</th><th class="num">Rate 2025/6</th><th class="num">Rate 2026/7</th></tr></thead><tbody>
+      ${SCHED.map(([g, L]) => `<tr><td colspan="4" style="background:#262626;color:var(--gold);font-weight:700">${esc(g)}</td></tr>` + L.map(([t, u, a, b]) => `<tr><td>${esc(t)}</td><td>${esc(u)}</td><td class="num">${rands(a)}</td><td class="num"><b>${rands(b)}</b></td></tr>`).join("")).join("")}</tbody></table></div></section>`;
 }
 /* this shift hour by hour: one big block per hour per machine, easy to read on a phone */
 function hourBoard(d0, sh0) {
@@ -2517,6 +2549,7 @@ async function clickH(ev) {
     try { await navigator.clipboard.writeText(t); toast("List copied. Paste it in WhatsApp."); } catch { openEv(`<textarea style="width:100%;min-height:300px">${esc(t)}</textarea>`, "Job cards needed"); } return; }
   if (b.dataset.prewa !== undefined) { const t = preWhatsApp(); try { await navigator.clipboard.writeText(t); toast("Summary copied. Paste it in WhatsApp."); } catch { openEv(`<textarea style="width:100%;min-height:300px">${esc(t)}</textarea>`, "WhatsApp summary"); } return; }
   if (b.dataset.prefix) { await preFixed(b.dataset.prefix); return; }
+  if (b.dataset.rateym) { rateYm = b.dataset.rateym; render(); return; }
   if (b.dataset.nowpart) { nowPart = b.dataset.nowpart; try { localStorage.setItem("cc-now-part", nowPart); } catch {} render(); scrollTo(0, 0); return; }
   if (b.dataset.tab) { if (b.dataset.tab === "files") { fDay = ""; fMach = ""; fFind = ""; } if (b.dataset.tab === "now" && tab === "now") dashDay = ""; tab = b.dataset.tab; closeSheet(app); render(); scrollTo(0, 0); return; }
   if (b.dataset.dnav) { date = addDays(date, +b.dataset.dnav); render(); return; }
