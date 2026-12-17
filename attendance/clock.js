@@ -26,6 +26,7 @@ function permHelp(what) { const W = what === "camera" ? "Camera" : "Location";
   return `${W} is blocked for this site. Click the icon left of the web address → Site settings → ${W} → Allow, then reload the page.`; }
 async function permState(name) { try { const r = await navigator.permissions.query({ name }); return r.state; } catch (e) { return "prompt"; } }
 /* the most accurate position the phone gives within about 20 seconds; falls back to a quicker, rougher fix */
+export const userOf = s => String((s && (s.login || s.email)) || "").replace(/(--r\d+)?@mgr\.tkroperations\.app$/, "");
 function getPos() {
   if (!navigator.geolocation) return Promise.reject({ code: 9 });
   const once = o => new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, o));
@@ -220,7 +221,7 @@ export function makeClock(X) {
         <fieldset style="border:0;padding:0;margin:0"><legend class="note">May clock at</legend>${L.map(l => `<label class="note" style="display:inline-flex;gap:6px;margin-right:12px"><input type="checkbox" data-al="${l.id}" checked> ${esc(l.name)}</label>`).join("")}</fieldset>
         <label class="note" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ckConsent"> Signed POPIA consent for the face scan is on file</label>
         <div style="display:flex;align-items:end"><button class="btn gold" type="submit">Give access</button></div></form><p class="note" id="ckAMsg" role="status">${esc(aMsg)}</p>
-      ${S.length ? `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Employee</th><th style="text-align:left">Username</th><th style="text-align:left">Offices</th><th style="text-align:left">Face</th><th></th></tr></thead><tbody>${S.map(s => `<tr><td><b>${esc(s.name)}</b><br><small class="note">${esc(s.number || "")}</small></td><td>${esc((s.email || "").replace("@mgr.tkroperations.app", ""))}</td><td>${(s.locations || []).map(id => esc((L.find(l => l.id === id) || {}).name || id)).join(", ")}</td><td>${s.enrolled ? `Enrolled ${dmy(isoD(new Date(s.enrolled)))}` : s.consentAt ? '<span style="color:var(--gold)">Not enrolled</span>' : '<span style="color:var(--bad)">No consent</span>'}</td><td style="white-space:nowrap"><button class="btn sm ${s.enrolled ? "" : "gold"}" data-enrol="${esc(s.id)}">${s.enrolled ? "Enrol again" : "Enrol face"}</button> <button class="btn sm" data-rmst="${esc(s.id)}">Remove</button></td></tr>`).join("")}</tbody></table></div>` : '<p class="note">No employees can clock yet.</p>'}
+      ${S.length ? `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Employee</th><th style="text-align:left">Username</th><th style="text-align:left">Offices</th><th style="text-align:left">Face</th><th></th></tr></thead><tbody>${S.map(s => `<tr><td><b>${esc(s.name)}</b><br><small class="note">${esc(s.number || "")}</small></td><td>${esc(userOf(s))}</td><td>${(s.locations || []).map(id => esc((L.find(l => l.id === id) || {}).name || id)).join(", ")}</td><td>${s.enrolled ? `Enrolled ${dmy(isoD(new Date(s.enrolled)))}` : s.consentAt ? '<span style="color:var(--gold)">Not enrolled</span>' : '<span style="color:var(--bad)">No consent</span>'}</td><td style="white-space:nowrap"><button class="btn sm ${s.enrolled ? "" : "gold"}" data-enrol="${esc(s.id)}">${s.enrolled ? "Enrol again" : "Enrol face"}</button> <button class="btn sm" data-pw="${esc(s.id)}">Set password</button> <button class="btn sm" data-rmst="${esc(s.id)}">Remove</button></td></tr>`).join("")}</tbody></table></div>` : '<p class="note">No employees can clock yet.</p>'}
       <p class="note">Face matching runs on the phone with an open-source scanner, so there is no cost. Only a face template (128 numbers) is kept, never a photo. A phone cannot tell a fake-GPS app apart for certain; weak GPS is flagged and every approval is logged with who approved it and why.</p>`; }
   function wireAdmin(main, rerender) {
     const readDraft = () => (draft || locs()).map(l => { const ll = parseCoords(main.querySelector(`[data-ll="${l.id}"]`)?.value), r = parseInt(main.querySelector(`[data-lr="${l.id}"]`)?.value, 10);
@@ -237,10 +238,11 @@ export function makeClock(X) {
     document.getElementById("ckAdd").onsubmit = async ev => { ev.preventDefault(); const msgEl = document.getElementById("ckAMsg"), msg = { set textContent(t) { aMsg = t; const el = document.getElementById("ckAMsg"); if (el) el.textContent = t; } }, e = (X.emps() || []).find(x => x.id === emp.value);
       const user = document.getElementById("ckUser").value.trim(), pw = document.getElementById("ckPw").value, al = [...main.querySelectorAll("[data-al]")].filter(c => c.checked).map(c => c.dataset.al);
       if (!e) { msg.textContent = "Choose the employee."; return; } if (pw && pw.length < 6) { msg.textContent = "The password must be at least 6 characters (or leave it empty if they already have a sign-in)."; return; } if (!al.length) { msg.textContent = "Tick at least one office."; return; }
-      const em = user.includes("@") ? user.toLowerCase() : user.toLowerCase().replace(/[^a-z0-9]/g, "") + "@mgr.tkroperations.app"; msg.textContent = "Giving access…"; let note = "";
+      const base = user.includes("@") ? user.toLowerCase() : user.toLowerCase().replace(/[^a-z0-9]/g, "") + "@mgr.tkroperations.app", had = (C.staff || []).find(x => userOf(x) === userOf({ email: base }) && x.email !== base), em = had ? had.email : base; msg.textContent = "Giving access…"; let note = "";
       /* make the sign-in (tries twice when the signal drops); the access is saved even when the sign-in can't be made right now */
       let signFail = "";
-      if (pw) { for (let t = 0; t < 2 && !note; t++) { const tmp = fb.initializeApp(X.firebaseConfig, "staff-" + Date.now() + t);
+      if (pw && had) note = "To change their password use Set password.";
+      else if (pw) { for (let t = 0; t < 2 && !note; t++) { const tmp = fb.initializeApp(X.firebaseConfig, "staff-" + Date.now() + t);
           try { await fb.createUserWithEmailAndPassword(fb.getAuth(tmp), em, pw); note = "Their sign-in is made."; signFail = ""; }
           catch (err) { const c = (err && err.code) || ""; if (c === "auth/email-already-in-use") note = "That username already had a sign-in, so its old password stays.";
             else signFail = c.includes("network") ? "The sign-in couldn't be made: no connection to Firebase (check the signal or Wi-Fi, then tap Give access again)." : "The sign-in couldn't be made: " + (err.message || "try again"); }
@@ -248,8 +250,24 @@ export function makeClock(X) {
       else note = "No password given, so their existing sign-in is used.";
       const consent = document.getElementById("ckConsent").checked;
       try { await fb.setDoc(fb.doc(fs, "attStaff", em), { email: em, empId: e.id, name: e.name, number: e.number || "", sheet: e.sheet || "", locations: al, requireFace: true, active: true, by: X.email(), at: Date.now(), ...(consent ? { consentAt: Date.now(), consentBy: X.email() } : {}) }, { merge: true });
-        msg.textContent = signFail ? `${e.name}'s access is saved, but ${signFail.charAt(0).toLowerCase() + signFail.slice(1)}` : `${e.name} can now sign in with username "${em.replace("@mgr.tkroperations.app", "")}". ${note}${pw ? " Give them the password yourself." : ""}`; if (!signFail) document.getElementById("ckPw").value = ""; }
+        msg.textContent = signFail ? `${e.name}'s access is saved, but ${signFail.charAt(0).toLowerCase() + signFail.slice(1)}` : `${e.name} can now sign in with username "${userOf({ email: em })}". ${note}${pw ? " Give them the password yourself." : ""}`; if (!signFail) document.getElementById("ckPw").value = ""; }
       catch (err) { msg.textContent = String(err && (err.code || err.message)).includes("permission") ? `Not saved: the Firestore rules for clocking are not published yet. Publish firestore-rules.txt in Firebase, then tap Give access again for ${e.name} (the same username keeps its password).` : "Not saved: " + (err.message || "try again"); } };
+    /* Set password: Firebase on the free plan can't change someone else's password from the app, so a fresh sign-in is made for the same username with
+       the new password and their access and face move to it. The old sign-in keeps no access. Their username stays the same. */
+    main.querySelectorAll("[data-pw]").forEach(b => b.onclick = async () => { const s = (C.staff || []).find(x => x.id === b.dataset.pw); if (!s) return; const user = userOf(s);
+      const pw = prompt(`New password for ${s.name} (username ${user}). At least 6 characters:`); if (pw == null) return;
+      if (pw.length < 6) { toast("The password must be at least 6 characters."); return; }
+      b.disabled = true; b.textContent = "Setting…"; let em = "", fail = "";
+      for (let n = 2; n < 40 && !em && !fail; n++) { const cand = `${user}--r${n}@mgr.tkroperations.app`, tmp = fb.initializeApp(X.firebaseConfig, "pw-" + Date.now() + n);
+        try { await fb.createUserWithEmailAndPassword(fb.getAuth(tmp), cand, pw); em = cand; }
+        catch (err) { const c = (err && err.code) || ""; if (c !== "auth/email-already-in-use") fail = c.includes("network") ? "no connection to Firebase. Check the signal and try again." : (err.message || "try again"); }
+        fb.deleteApp(tmp).catch(() => {}); }
+      if (!em) { toast("Password not changed: " + fail); b.disabled = false; b.textContent = "Set password"; return; }
+      try { const { id, ...data } = s; await fb.setDoc(fb.doc(fs, "attStaff", em), { ...data, email: em, login: user, prevEmails: [...(s.prevEmails || []), s.email || id], pwBy: X.email(), pwAt: Date.now() });
+        const F = await fb.getDoc(fb.doc(fs, "attFaces", id)).catch(() => null); if (F && F.exists()) await fb.setDoc(fb.doc(fs, "attFaces", em), F.data());
+        await fb.deleteDoc(fb.doc(fs, "attStaff", id)); if (F && F.exists()) await fb.deleteDoc(fb.doc(fs, "attFaces", id)).catch(() => {});
+        toast(`${s.name}'s password is changed. Username stays ${user}. Give them the new password yourself.`); }
+      catch (err) { toast("Not saved: " + (err.message || "try again")); b.disabled = false; b.textContent = "Set password"; } });
     main.querySelectorAll("[data-rmst]").forEach(b => b.onclick = async () => { if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Tap again to remove"; b.classList.add("gold"); return; }
       try { await fb.deleteDoc(fb.doc(fs, "attStaff", b.dataset.rmst)); await fb.deleteDoc(fb.doc(fs, "attFaces", b.dataset.rmst)).catch(() => {}); toast("Access and face template removed"); } catch (e) { toast("Not saved: " + (e.message || "try again")); } });
     main.querySelectorAll("[data-enrol]").forEach(b => b.onclick = async () => { const s = (C.staff || []).find(x => x.id === b.dataset.enrol); if (!s) return;

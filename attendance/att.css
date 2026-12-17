@@ -133,3 +133,6 @@ select[data-rd]{font:600 14px/1.2 var(--display);letter-spacing:.06em;padding:6p
 .clk-msg{font:600 15px var(--body);min-height:20px;margin:4px 0}
 .clk-perm{background:var(--surface);border:1px solid var(--gold);border-radius:12px;padding:14px;margin:8px 0 12px}
 .clk-perm ul{margin:8px 0 10px;padding-left:18px}
+.pwdlg{background:var(--surface,#1a1a1a);color:var(--fg);border:1px solid var(--gold);border-radius:12px;padding:18px}
+.pwdlg::backdrop{background:rgba(0,0,0,.6)}
+.pwdlg input{margin-top:4px;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--surface-2);color:var(--fg);font-size:16px;box-sizing:border-box}

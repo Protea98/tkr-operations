@@ -1146,7 +1146,7 @@ rerender=()=>{S.canWrite=canWrite();render()};
 
 // ---------- sign-in ----------
 const q=id=>document.getElementById(id);
-function showSignin(on){q("signin").hidden=!on;q("main").hidden=on;q("appBar").hidden=on;q("tabs").hidden=on;q("outBtn").hidden=on}
+function showSignin(on){q("signin").hidden=!on;q("main").hidden=on;q("appBar").hidden=on;q("tabs").hidden=on;q("outBtn").hidden=on;q("pwBtn").hidden=on}
 let rolesUnsub=null,staffTried=false;
 onAuthStateChanged(auth,u=>{if(rolesUnsub){rolesUnsub();rolesUnsub=null}staffTried=false;
   if(!u||u.isAnonymous||!u.email||u.email.endsWith("@staff.tkroperations.app")){email="";showSignin(true);return}
@@ -1160,12 +1160,30 @@ onAuthStateChanged(auth,u=>{if(rolesUnsub){rolesUnsub();rolesUnsub=null}staffTri
     q("appBar").hidden=false;q("tabs").hidden=false;startApp(fdb);rerender()},
     e=>{q("main").innerHTML='<div class="empty"><b>The register could not load</b>'+String(e&&e.message||"Check your signal and open the app again.").replace(/[<>&]/g,"")+'</div>'})})});
 q("signForm").onsubmit=async e=>{e.preventDefault();const m=q("sMsg");m.textContent="Signing in…";q("sBtn").disabled=true;
-  try{await signInWithEmailAndPassword(auth,toLogin(q("sEmail").value),q("sPass").value);q("sPass").value="";m.textContent=""}
+  const raw=q("sEmail").value,pw=q("sPass").value;
+  try{try{await signInWithEmailAndPassword(auth,toLogin(raw),pw)}
+    catch(e0){/* a username whose password admin changed signs in to its newer sign-in (username--rN) */
+      if(raw.includes("@")||!/invalid-credential|wrong-password|user-not-found/.test(e0&&e0.code||""))throw e0;const [lp,dom]=toLogin(raw).split("@");let ok=false;
+      for(let n=2;n<12&&!ok;n++){try{await signInWithEmailAndPassword(auth,lp+"--r"+n+"@"+dom,pw);ok=true}catch(e1){if(!/invalid-credential|wrong-password|user-not-found/.test(e1&&e1.code||""))throw e1}}
+      if(!ok)throw e0}
+    q("sPass").value="";m.textContent=""}
   catch(err){m.textContent=err&&err.code==="auth/network-request-failed"?"No signal. Sign in once with signal; after that the app works offline.":"The email or password is wrong."}
   q("sBtn").disabled=false};
 q("forgot").onclick=async()=>{const em=q("sEmail").value.trim();const m=q("sMsg");if(!em.includes("@")){m.textContent="Type your email first, then tap Forgot password.";return}
   try{await sendPasswordResetEmail(auth,em);m.textContent="A password reset email was sent to "+em+"."}catch(e){m.textContent="The reset email couldn't be sent. Ask admin."}};
 q("outBtn").onclick=()=>signOut(auth).then(()=>location.reload());
+/* change my own password: the current one is checked first, then Firebase sets the new one */
+q("pwBtn").onclick=()=>{const u=auth.currentUser;if(!u)return;const d=document.createElement("dialog");d.className="pwdlg";
+  d.innerHTML='<form method="dialog" style="display:flex;flex-direction:column;gap:10px;min-width:260px"><b style="font-size:17px">Change password</b><label>Current password<input type="password" id="pwOld" autocomplete="current-password" required style="width:100%"></label><label>New password (6+ characters)<input type="password" id="pwNew" autocomplete="new-password" minlength="6" required style="width:100%"></label><label>New password again<input type="password" id="pwNew2" autocomplete="new-password" minlength="6" required style="width:100%"></label><p id="pwMsg" class="note" role="status" style="margin:0"></p><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" id="pwCancel">Cancel</button><button type="submit" class="btn gold" id="pwGo">Change</button></div></form>';
+  document.body.appendChild(d);d.showModal();const m=d.querySelector("#pwMsg");d.querySelector("#pwCancel").onclick=()=>{d.close();d.remove()};
+  d.querySelector("form").onsubmit=async ev=>{ev.preventDefault();const o=d.querySelector("#pwOld").value,n1=d.querySelector("#pwNew").value,n2=d.querySelector("#pwNew2").value;
+    if(n1.length<6){m.textContent="The new password must be at least 6 characters.";return}if(n1!==n2){m.textContent="The two new passwords are not the same.";return}
+    const go=d.querySelector("#pwGo");go.disabled=true;m.textContent="Changing…";const tmp=initializeApp(firebaseConfig,"pwc-"+Date.now());
+    try{let cr;try{cr=await signInWithEmailAndPassword(getAuth(tmp),u.email,o)}catch(e){throw new Error(/network/.test(e&&e.code||"")?"No signal. Try again with signal.":"The current password is wrong.")}
+      const r=await fetch("https://identitytoolkit.googleapis.com/v1/accounts:update?key="+firebaseConfig.apiKey,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({idToken:await cr.user.getIdToken(),password:n1,returnSecureToken:true})});
+      if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(/WEAK_PASSWORD/.test(j.error&&j.error.message||"")?"That password is too weak. Use 6+ characters.":"The password couldn't be changed. Try again.")}
+      await signInWithEmailAndPassword(auth,u.email,n1).catch(()=>{});m.textContent="Your password is changed. Use the new one next time you sign in.";go.hidden=true;d.querySelector("#pwCancel").textContent="Close"}
+    catch(e){m.textContent=e.message;go.disabled=false}finally{deleteApp(tmp).catch(()=>{})}}};
 let installEvt=null;
 // A new version of the app was installed: load it straight away instead of on the next open.
 if("serviceWorker" in navigator&&navigator.serviceWorker.controller){let reloaded=false;navigator.serviceWorker.addEventListener("controllerchange",()=>{if(reloaded)return;reloaded=true;location.reload()})}
