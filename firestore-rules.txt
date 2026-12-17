@@ -1,5 +1,5 @@
 rules_version = '2';
-// TKR Operations app – rules updated 14 Dec 2026 (Finance: requisitions, purchase orders, creditors, bank, Tharisa invoices, VAT, payroll, assets; open for exploring)
+// TKR Operations app – rules updated 17 Dec 2026 (Finance, open for exploring; Attendance clocking by radius and face scan)
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -199,20 +199,20 @@ service cloud.firestore {
     }
     // clocking by radius and face scan: admin gives an employee access (attStaff), sets the offices (config/attClockSet) and enrols the face template (attFaces)
     match /config/attClockSet {
-      allow read: if attEmail() != "";
+      allow read: if myEmail() != '';
       allow write: if attAdmin();
     }
     match /attStaff/{em} {
-      allow read: if attEmail() == em || attViewer();
+      allow read: if myEmail() == em || attViewer();
       allow write: if attAdmin();
     }
     match /attFaces/{em} {
-      allow read: if attEmail() == em || attAdmin();
+      allow read: if myEmail() == em || attAdmin();
       allow write: if attAdmin();
     }
     match /attClock/{id} {
-      allow create: if attEmail() != "" && request.resource.data.email == attEmail() && exists(/databases/$(database)/documents/attStaff/$(attEmail()));
-      allow read: if attViewer() || (attEmail() != "" && resource.data.email == attEmail());
+      allow create: if myEmail() != '' && request.resource.data.email == myEmail() && exists(/databases/$(database)/documents/attStaff/$(myEmail()));
+      allow read: if attViewer() || (myEmail() != '' && resource.data.email == myEmail());
       allow update: if attCapturer();
       allow delete: if attAdmin();
     }
