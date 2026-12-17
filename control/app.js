@@ -1437,7 +1437,7 @@ async function chats14() { const W = e => console.warn(e);
   await bus14().catch(W);
   if (!recs.some(r => r.id === "seed_bus_chat_2026-12-14")) return;
   for (const S of [SH_09D, SH_09N, SH_10D, SH_10N, SH_11D, SH_11N, SH_12D, SH_12N, SH_13D, SH_13N]) await seedShiftFrom(S).catch(W);
-  await now14().catch(W); await fixClose14().catch(W); await chats15().catch(W); }
+  await now14().catch(W); await fixClose14().catch(W); await chats15().catch(W); await chats17().catch(W); }
 /* 14/12 day and night and 15/12 day so far, from the Rompad Supervisor, BREAKDOWN REPORTS, Crusher and TKR Support Fleet chats; a status stays as the last report left it */
 const RB15 = ["TKRH011", "TKRH015", "TKRH017", "TKRH019", "TKRH020", "TKRH021", "TKRH022"];
 const SH_14D = { key: "seed_day_2026-12-14", d: "2026-12-14", sh: "Day", m: {
@@ -1491,6 +1491,66 @@ async function chats15() { const W = e => console.warn(e);
   await bus15().catch(W); if (!recs.some(r => r.id === "seed_bus_chat_2026-12-15")) return;
   for (const S of [SH_14D, SH_14N]) await seedShiftFrom(S).catch(W);
   await now15().catch(W); }
+/* 15/12 day to 17/12 day so far, from the BREAKDOWN REPORTS, Rompad Supervisor, Crusher and TKR Support Fleet chats (support fleet unchanged: TKR020, TKR021, TKR023 and TKR024 still down) */
+const R17 = { v19: "No VDS control (VDS dislodged) – ERT TBC", l22: "Hydraulic oil leaking on the hammer – booked back to production 21:30", c20: "Bucket cylinder broken – machine barricaded, mechanic's report requested", m15: "1 moil lock broken – mechanics busy with it" };
+const SH_15D = { key: "seed_day_2026-12-15", d: "2026-12-15", sh: "Day", m: {
+  TKRH011: { o: 8559, c: 8565, st: [], note: "At the Deliza stockpile" },
+  TKRH015: { o: 219, c: 226, st: [["NU", "2026-12-15T06:00", "2026-12-15T10:56", "Reserve"]], note: "Reserve from night shift, at the Voyager MG2 stockpile in the 10:56 report, Voyager stockpile 14:11, Voyager grizzly at end of shift" },
+  TKRH017: { o: 13444, c: 13444, st: [["NU", "2026-12-15T10:56", "2026-12-15T18:00", "Reserve"]], note: "Voyager grizzly at end of night shift, reserve from the 10:56 report. 0 hrs on the meter (Voyager on planned maintenance most of the shift)" },
+  TKRH019: { o: 4576, c: 4576, st: [["BD", "", "2026-12-15T10:56", R17.v19], ["NU", "2026-12-15T10:56", "2026-12-15T18:00", "Reserve"]], note: "VDS dislodged, listed as reserve (not breakdown) from the 10:56 report, availability 7/5" },
+  TKRH020: { o: 11178, c: 11186, st: [["SB", "2026-12-15T07:19", "2026-12-15T09:19", "Waiting for diesel"]], note: "Pit. Waiting for diesel from 07:19, 2 hrs (pit supervisor's end of shift report), operational 15:55. Meter 11178–11186 from the pit supervisor; the openings report gives 11178–11185" },
+  TKRH021: { o: 1370, c: 1380, st: [], note: "Genesis grizzly. Operator on fatigue break in the 14:11 report. Openings report gives 7 hrs" },
+  TKRH022: { o: 112, c: 120, st: [], note: "Voyager MG2 stockpile, Genesis grizzly at end of shift" } } };
+const SH_15N = { key: "seed_night_2026-12-15", d: "2026-12-15", sh: "Night", m: {
+  TKRH011: { o: 8565, c: 8565, st: [], note: "Deliza stockpile, Checkers stockpile at end of shift (no lighting plant on the Checkers stockpile, 21:28). 0 hrs on the meter" },
+  TKRH015: { o: 227, c: 236, st: [], note: "Voyager grizzly. Refuelling 20:57, tramming back 21:11. Operator on fatigue break in the 00:19 report. Mix ore stockpile at end of shift. Day shift closed 226" },
+  TKRH017: { o: 13444, c: 13450, st: [["NU", "2026-12-15T18:00", "2026-12-16T00:19", "Reserve"]], note: "Reserve, Voyager grizzly from the 00:19 report" },
+  TKRH019: { o: 4576, c: 4576, st: [["NU", "2026-12-15T18:00", "2026-12-16T06:00", "Reserve"]], note: "Reserve (standby)" },
+  TKRH020: { o: 11186, c: 11194, st: [], note: "Pit" },
+  TKRH021: { o: 1380, c: 1389, st: [], note: "Mix ore stockpile, went to assist at Genesis 20:29, UG1 stockpile at end of shift. Operator on fatigue break in the 00:19 report" },
+  TKRH022: { o: 122, c: 136, st: [["BD", "2026-12-15T20:29", "2026-12-15T21:30", R17.l22]], note: "Genesis grizzly. Hydraulic oil leaking on the hammer 20:29, booked back 21:30. Day shift closed 120; openings report gives 9 hrs" } } };
+const SH_16D = { key: "seed_day_2026-12-16", d: "2026-12-16", sh: "Day", m: {
+  TKRH011: { o: 8566, c: 8572, st: [], note: "Deliza stockpile" },
+  TKRH015: { o: 236, c: 244, st: [], note: "Voyager grizzly. 06:49 key report: operator left with the key (key 41), operator arrived 06:53. Refuelling 15:09, swapping rockbreakers at Genesis 15:43" },
+  TKRH017: { o: 13450, c: 13450, st: [["NU", "2026-12-16T06:00", "2026-12-16T18:00", "Reserve"]], note: "Reserve" },
+  TKRH019: { o: 4576, c: 4576, st: [["NU", "2026-12-16T06:00", "2026-12-16T18:00", "Reserve"]], note: "Reserve (standby)" },
+  TKRH020: { o: 11194, c: 11201, st: [["PM", "2026-12-16T14:24", "2026-12-16T14:54", "Daily service"], ["BD", "2026-12-16T17:16", "", R17.c20]], note: "Pit, block 1717, tramming to block 1417 from 12:14. Daily service 14:24, booked back 14:54 (10 min safety pause). Bucket cylinder broken 17:16. Pit supervisor gives 11193–11201" },
+  TKRH021: { o: 1389, c: 1398, st: [["PM", "2026-12-16T07:24", "2026-12-16T11:13", "Daily inspection at the workshop"]], note: "Daily inspection at the workshop in the 07:24 report, Genesis grizzly from 11:13, Genesis stockpile at end of shift" },
+  TKRH022: { o: 132, c: 140, st: [], note: "Genesis grizzly, Genesis stockpile 11:13, Genesis grizzly at end of shift. Opening given as 132 (night shift closed 136)" } } };
+const SH_16N = { key: "seed_night_2026-12-16", d: "2026-12-16", sh: "Night", m: {
+  TKRH011: { o: 8572, c: 8579, st: [], note: "Deliza stockpile, tramming to the pit in the 22:00 report, Pit from 02:34" },
+  TKRH015: { o: 245, c: 253, st: [["PM", "2026-12-16T19:31", "2026-12-16T22:00", "Daily inspection"]], note: "Booked for daily inspection in the 19:31 report, Voyager grizzly from 22:00. End of shift: 1 moil lock broken, morning shift to give update" },
+  TKRH017: { o: 13450, c: 13451, st: [["NU", "2026-12-16T18:00", "2026-12-17T06:00", "Reserve"]], note: "Reserve. 1 hr on the meter" },
+  TKRH019: { o: 4576, c: 4576, st: [["NU", "2026-12-16T18:00", "2026-12-17T06:00", "Reserve"]], note: "Reserve (standby)" },
+  TKRH020: { st: [["BD", "", "", R17.c20]], note: "Bucket cylinder broken, to be trammed to the workshop. The openings report repeats the day shift meter (11194–11201)" },
+  TKRH021: { o: 1398, c: 1407, st: [], note: "Genesis grizzly. Operator on fatigue break in the 02:34 report" },
+  TKRH022: { o: 142, c: 151, st: [], note: "Voyager grizzly, UG1 stockpile 22:00, Genesis grizzly 02:34, Voyager grizzly at end of shift. Closing typed as 1451 in the openings report (9 hrs given); day shift closed 140" } } };
+async function pre17() { const KEY = "seed_pre_2026-12-17"; if (recs.some(r => r.id === KEY) || !sync.fullAt || seeding) return; seeding = true;
+  try { const keep = undo.slice(), AD = "Admin", A = toMs("2026-12-15T06:00");
+    for (const mc of RB15) for (const e of evsOf(mc).filter(e => !e.deleted && (e.type === "NU" || e.type === "SB") && evEnd(e) > A)) {
+      if (toMs(e.start) < A) await put({ ...e, end: "2026-12-15T06:00", endBy: AD }, null, AD); else await put({ ...e, deleted: true }, null, AD); }
+    await put({ id: KEY, kind: "seed", ym: "setup", at: Date.now(), date: today() }, "Standby and reserve on the rockbreakers from 15/12 06:00 set again from the chats", AD);
+    undo = keep; await metaSet("undo", undo).catch(() => {}); bump(); } finally { seeding = false; } }
+/* 17/12 day shift so far (07:34 report): TKRH015 moil lock broken, TKRH020 bucket cylinder still broken, TKRH017 at the Genesis stockpile, TKRH019 reserve */
+async function now17() { const KEY = "seed_day_so_far_2026-12-17_v1"; if (recs.some(r => r.id === KEY) || !recs.some(r => r.id === SH_16N.key) || !sync.fullAt || seeding) return; seeding = true;
+  try { const keep = undo.slice(), AD = "Admin", d = "2026-12-17", now = Date.now(), ev = (mc, n, type, start, end, reason) => put({ id: `ev_now17_${mc}_${n}`, kind: "ev", ym: "2026-12", machine: mc, group: groupOf(mc), type, start, end, endBy: end ? AD : "", reason }, null, AD);
+    for (const mc of RB15) for (const e of evsOf(mc).filter(e => !e.deleted && !String(e.id).startsWith("ev_now17_") && toMs(e.start) >= toMs("2026-12-17T06:00") && toMs(e.start) <= toMs("2026-12-17T07:34"))) await put({ ...e, deleted: true }, null, AD);
+    await ev("TKRH015", 1, "BD", "2026-12-17T06:00", "", R17.m15);
+    await ev("TKRH017", 1, "NU", "2026-12-17T06:00", "2026-12-17T07:34", "Reserve");
+    await ev("TKRH019", 1, "NU", "2026-12-17T06:00", "", "Reserve");
+    bump();
+    const N = { TKRH011: "Pit", TKRH015: "1 moil lock broken (end of night shift report), mechanics busy with it in the 07:34 report", TKRH017: "Reserve, at the Genesis stockpile in the 07:34 report", TKRH019: "Reserve (standby)",
+      TKRH020: "Bucket cylinder broken (from 16/12 17:16). Blasting today, TKRH020 must be moved (07:14)", TKRH021: "Genesis grizzly", TKRH022: "Voyager grizzly" };
+    for (const mc of fleet(d).flatMap(([, L]) => L)) { const id = `hr_${d}_${mc}`, rec = recs.find(r => r.id === id) || { id, kind: "hr", ym: d.slice(0, 7), date: d, machine: mc, cells: {} }, cells = { ...(rec.cells || {}) }; let n = 0;
+      for (let h = 6; h < 18; h++) { const a = hStart(d, h); if (a > now) continue; let t = "OP"; for (const e of evsOf(mc).filter(e => !e.deleted)) if (Math.min(a + 36e5, evEnd(e)) - Math.max(a, toMs(e.start)) >= 30 * 6e4) { t = e.type; break; } if (cells[h] !== t) { cells[h] = t; n++; } }
+      if (n || N[mc]) await put({ ...rec, deleted: false, cells, ...(N[mc] ? { notes: { ...(rec.notes || {}), Day: N[mc] } } : {}) }, null, AD); }
+    await put({ id: KEY, kind: "seed", ym: "setup", at: Date.now(), date: today() }, "17/12 day shift so far set from the chats (reports up to 07:34)", AD);
+    undo = keep; await metaSet("undo", undo).catch(() => {}); bump(); render(); } finally { seeding = false; } }
+async function chats17() { const W = e => console.warn(e);
+  if (!recs.some(r => r.id === "seed_day_so_far_2026-12-15_v1")) return;
+  await pre17().catch(W); if (!recs.some(r => r.id === "seed_pre_2026-12-17")) return;
+  for (const S of [SH_15D, SH_15N, SH_16D, SH_16N]) await seedShiftFrom(S).catch(W);
+  await now17().catch(W); }
 const PACK_06DEC = { pages: 16, key: "import_pack_2026-12-05_06", dir: "pack06", label: "job cards 05/12 day, 06/12 day and night", list: [
   [[1, 2], "TKRH020", "2026-12-05", "Day", "Job card", "07:24", "07:48", "Daily service – greased machine and hammer, checked bolts, engine oil, hydraulic oil and coolant", "PM", "", "match"],
   [[3, 4], "TKRH011", "2026-12-05", "Day", "Job card", "08:10", "08:34", "Daily service – greased machine, tightened loose bolts, loose cylinder pin fixed", "PM", "", "match"],
