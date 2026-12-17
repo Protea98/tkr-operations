@@ -1437,7 +1437,14 @@ async function chats14() { const W = e => console.warn(e);
   await bus14().catch(W);
   if (!recs.some(r => r.id === "seed_bus_chat_2026-12-14")) return;
   for (const S of [SH_09D, SH_09N, SH_10D, SH_10N, SH_11D, SH_11N, SH_12D, SH_12N, SH_13D, SH_13N]) await seedShiftFrom(S).catch(W);
-  await now14().catch(W); await fixClose14().catch(W); await chats15().catch(W); await chats17().catch(W); await metersFR17().catch(W); }
+  await now14().catch(W); await fixClose14().catch(W); await chats15().catch(W); await chats17().catch(W); await metersFR17().catch(W); await metersFR17b().catch(W); }
+/* 15/12 and 16/12 fleet reports: TKRH022 15/12 night closed 131 (the openings report's 136 was wrong, day shift opened 132), TKRH020 16/12 night 11201–11201 (broken down), TKRH020 15/12 day closed 11185 */
+async function metersFR17b() { const KEY = "seed_meters_fleetreports_2026-12-17b"; if (recs.some(r => r.id === KEY) || !recs.some(r => r.id === "seed_night_2026-12-16") || !sync.fullAt || seeding) return; seeding = true;
+  try { const keep = undo.slice(), AD = "Admin";
+    for (const [d, sh, mc, o, c] of [["2026-12-15", "Night", "TKRH022", 122, 131], ["2026-12-16", "Night", "TKRH020", 11201, 11201], ["2026-12-15", "Day", "TKRH020", 11178, 11185]]) { const id = `hr_${d}_${mc}`, rec = recs.find(r => r.id === id) || { id, kind: "hr", ym: d.slice(0, 7), date: d, machine: mc, cells: {} };
+      await put({ ...rec, deleted: false, meter: { ...(rec.meter || {}), [sh]: { ...(rec.meter?.[sh] || {}), open: o, close: c } } }, null, AD); }
+    await put({ id: KEY, kind: "seed", ym: "setup", at: Date.now(), date: today() }, "Hour meters 15/12 and 16/12 checked against the fleet reports and pre-use checklists: TKRH022 15/12 night 122–131, TKRH020 16/12 night 11201–11201, TKRH020 15/12 day 11178–11185", AD);
+    undo = keep; await metaSet("undo", undo).catch(() => {}); bump(); render(); } finally { seeding = false; } }
 /* hour meters from the signed rockbreaker fleet reports (start hr / stop hr) for the shifts the chats have no openings and closings for, checked against the pre-use checklist SMR readings */
 const MFR = `01D 015 12 20|01D 017 13364 13367|01D 019 4562 4563|01D 021 1176 1184|01N 015 21 29|01N 019 4564 4571|01N 020 10992 11001|01N 021 1185 1193
 |02D 011 8380 8380|02D 015 29 34|02D 017 13367 13372|02D 019 4571 4572|02D 020 11001 11001|02D 021 1193 1201|02N 011 8380 8380|02N 015 34 41|02N 017 13372 13372|02N 019 4571 4576|02N 020 11001 11008|02N 021 1202 1208
