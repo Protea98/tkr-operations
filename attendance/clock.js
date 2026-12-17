@@ -17,6 +17,21 @@ const eDist = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += (a[
 const avg = L => L[0].map((_, i) => L.reduce((s, v) => s + v[i], 0) / L.length);
 const ear = p => { const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y); return (d(p[1], p[5]) + d(p[2], p[4])) / (2 * d(p[0], p[3])); };
 
+
+/* location and camera: ask the phone for permission, and when it was refused, say exactly where to switch it on */
+const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent), isAndroid = /Android/i.test(navigator.userAgent);
+function permHelp(what) { const W = what === "camera" ? "Camera" : "Location";
+  if (isIOS) return `${W} is switched off for this app. On the iPhone: open Settings → Safari → ${W} → choose "Allow"${what === "location" ? ' (and Settings → Privacy & Security → Location Services must be on)' : ""}. If you added the app to your home screen, open Settings → Privacy & Security → ${W === "Location" ? "Location Services → Safari Websites" : "Camera"} → Allow. Then come back and tap the button again.`;
+  if (isAndroid) return `${W} is blocked for this app. In Chrome tap the ⋮ menu or the icon left of the web address → Permissions (or Site settings) → ${W} → Allow. ${what === "location" ? "Also pull down from the top of the screen and make sure Location is ON. " : ""}Then come back and tap the button again.`;
+  return `${W} is blocked for this site. Click the icon left of the web address → Site settings → ${W} → Allow, then reload the page.`; }
+async function permState(name) { try { const r = await navigator.permissions.query({ name }); return r.state; } catch (e) { return "prompt"; } }
+/* the most accurate position the phone gives within about 20 seconds; falls back to a quicker, rougher fix */
+function getPos() {
+  if (!navigator.geolocation) return Promise.reject({ code: 9 });
+  const once = o => new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, o));
+  return once({ enableHighAccuracy: true, timeout: 20000, maximumAge: 0 }).catch(e => { if (e && e.code === 1) throw e; return once({ enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 }); }); }
+function posError(e) { return e && e.code === 1 ? permHelp("location") : e && e.code === 9 ? "This phone's browser can't give a location. Open the app in Chrome (Android) or Safari (iPhone)." : "Your location could not be found. Make sure Location is ON on the phone, go outside or near a window, and try again."; }
+
 export function makeClock(X) {
   // X: { fs, fb, email(), isAdmin(), canWrite(), canView(), emps(), toast, esc, firebaseConfig }
   const { fs, fb, toast, esc } = X;
@@ -49,7 +64,7 @@ export function makeClock(X) {
       (async () => {
         try { await loadFace(); } catch (e) { return done(e); }
         try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false }); }
-        catch (e) { return done(new Error("The camera could not open. Allow the camera for this app and try again.")); }
+        catch (e) { return done(new Error(e && (e.name === "NotAllowedError" || e.name === "SecurityError") ? permHelp("camera") : "The camera could not open. Close other apps using the camera and try again.")); }
         const v = wrap.querySelector("#ckVid"); v.srcObject = stream; await v.play().catch(() => {});
         const opt = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
         let base = null, closed = false, blink = false, nx0 = null, left = false, right = false, live = false; const t0 = Date.now(), got = [];
@@ -87,10 +102,26 @@ export function makeClock(X) {
       main.innerHTML = `<div class="clk-home"><h2 class="sheet-h" style="margin-top:6px">Hello ${esc(me.name || "")} <small>${esc(me.number || "")}</small></h2>
         <p class="note">${new Date().toLocaleDateString("en-ZA", { weekday: "long", day: "numeric", month: "long" })} · you clock at ${L.map(l => esc(l.name)).join(" or ") || "no office yet – ask admin"}</p>
         <div class="clk-btns"><button class="btn ${nextDir === "IN" ? "gold" : ""} clk-big" data-ck="IN">Clock in</button><button class="btn ${nextDir === "OUT" ? "gold" : ""} clk-big" data-ck="OUT">Clock out</button></div>
+        <div id="ckPerm"></div>
         <p class="clk-msg" id="ckMsg" role="status">${esc(lastMsg)}</p>
         <h2 class="sheet-h">Today</h2>${T.length ? `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Time</th><th style="text-align:left">Clocking</th><th style="text-align:left">Result</th></tr></thead><tbody>${T.map(x => `<tr><td>${tm(x.at)}</td><td>${esc(x.locName || "")} ${x.dir}</td><td>${stTag(x)}</td></tr>`).join("")}</tbody></table></div>` : '<p class="note">No clockings yet today.</p>'}
         ${me.requireFace !== false && !me.enrolled ? '<p class="note" style="color:var(--bad)">Your face is not enrolled yet. Your clockings will go to your manager for approval until HR enrols your face.</p>' : ""}</div>`;
-      main.querySelectorAll("[data-ck]").forEach(b => b.onclick = () => clockNow(b.dataset.ck)); }
+      main.querySelectorAll("[data-ck]").forEach(b => b.onclick = () => clockNow(b.dataset.ck)); perms(); }
+    /* before the first clocking: ask for location and camera with one tap, and show where to switch them on if they were refused */
+    async function perms() { const L = await permState("geolocation"), Cm = me.requireFace === false ? "granted" : await permState("camera");
+      const el = document.getElementById("ckPerm"); if (!el) return;
+      if (L === "granted" && Cm === "granted") { el.innerHTML = ""; return; }
+      const row = (n, st) => `<li><b>${n}:</b> ${st === "granted" ? '<span style="color:var(--ok,#4caf50)">allowed</span>' : st === "denied" ? '<span style="color:var(--bad)">blocked</span>' : "not asked yet"}</li>`;
+      const blocked = [L === "denied" && "location", Cm === "denied" && "camera"].filter(Boolean);
+      el.innerHTML = `<div class="clk-perm"><b>Before you clock, allow location${me.requireFace === false ? "" : " and the camera"}</b><ul>${row("Location", L)}${me.requireFace === false ? "" : row("Camera", Cm)}</ul>
+        ${blocked.length ? blocked.map(w => `<p class="note" style="color:var(--fg)">${esc(permHelp(w))}</p>`).join("") : ""}
+        <button class="btn gold" id="ckAllow" type="button" style="width:100%;min-height:52px">${blocked.length ? "I switched it on – check again" : "Allow location and camera"}</button></div>`;
+      const ab = el.querySelector("#ckAllow"); if (!ab) return;
+      ab.onclick = async () => { const b = ab; b.disabled = true; b.textContent = "Asking the phone…";
+        try { await getPos(); } catch (e) { if (e && e.code !== 1) msgOut(posError(e)); }
+        if (me.requireFace !== false) { try { const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false }); st.getTracks().forEach(t => t.stop()); } catch (e) {} }
+        perms(); }; }
+    const msgOut = t => { lastMsg = t; const el = document.getElementById("ckMsg"); if (el) el.textContent = t; };
     async function clockNow(dir) { if (busy) return; busy = true; const msg = t => { lastMsg = t; const el = document.getElementById("ckMsg"); if (el) el.textContent = t; };
       main.querySelectorAll("[data-ck]").forEach(b => b.disabled = true); msg("Checking where you are…");
       const L = locs().filter(l => (me.locations || []).includes(l.id) && l.lat != null && l.lng != null);
@@ -98,8 +129,7 @@ export function makeClock(X) {
       const save = async r => { try { await fb.addDoc(fb.collection(fs, "attClock"), r); } catch (e) { toast("Not saved: " + (e.message || "try again")); } };
       try {
         if (!L.length) { msg("Your office location is not set up yet. Ask admin."); return; }
-        let pos; try { pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 25000, maximumAge: 0 })); }
-        catch (e) { msg(e && e.code === 1 ? "Location is blocked. Allow location for this app in your phone settings, then try again." : "Your location could not be found. Go outside or near a window and try again."); return; }
+        let pos; try { pos = await getPos(); } catch (e) { msg(posError(e)); return; }
         const here = { lat: pos.coords.latitude, lng: pos.coords.longitude }, acc = Math.round(pos.coords.accuracy || 0);
         const near = L.map(l => ({ l, d: Math.round(distM(here, l)) })).sort((a, b) => (a.d - a.l.radius) - (b.d - b.l.radius))[0];
         Object.assign(rec, { lat: +here.lat.toFixed(6), lng: +here.lng.toFixed(6), acc, locId: near.l.id, locName: near.l.name, dist: near.d, radius: near.l.radius });
@@ -175,7 +205,7 @@ export function makeClock(X) {
       ${S.length ? `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Employee</th><th style="text-align:left">Username</th><th style="text-align:left">Offices</th><th style="text-align:left">Face</th><th></th></tr></thead><tbody>${S.map(s => `<tr><td><b>${esc(s.name)}</b><br><small class="note">${esc(s.number || "")}</small></td><td>${esc((s.email || "").replace("@mgr.tkroperations.app", ""))}</td><td>${(s.locations || []).map(id => esc((L.find(l => l.id === id) || {}).name || id)).join(", ")}</td><td>${s.enrolled ? `Enrolled ${dmy(isoD(new Date(s.enrolled)))}` : s.consentAt ? '<span style="color:var(--gold)">Not enrolled</span>' : '<span style="color:var(--bad)">No consent</span>'}</td><td style="white-space:nowrap"><button class="btn sm ${s.enrolled ? "" : "gold"}" data-enrol="${esc(s.id)}">${s.enrolled ? "Enrol again" : "Enrol face"}</button> <button class="btn sm" data-rmst="${esc(s.id)}">Remove</button></td></tr>`).join("")}</tbody></table></div>` : '<p class="note">No employees can clock yet.</p>'}
       <p class="note">Face matching runs on the phone with an open-source scanner, so there is no cost. Only a face template (128 numbers) is kept, never a photo. A phone cannot tell a fake-GPS app apart for certain; weak GPS is flagged and every approval is logged with who approved it and why.</p>`; }
   function wireAdmin(main, rerender) {
-    main.querySelectorAll("[data-here]").forEach(b => b.onclick = () => { b.textContent = "Finding…"; navigator.geolocation.getCurrentPosition(p => { const id = b.dataset.here; main.querySelector(`[data-la="${id}"]`).value = p.coords.latitude.toFixed(6); main.querySelector(`[data-lg="${id}"]`).value = p.coords.longitude.toFixed(6); b.textContent = `Got it (±${Math.round(p.coords.accuracy)} m)`; }, () => { b.textContent = "Location blocked"; }, { enableHighAccuracy: true, timeout: 25000, maximumAge: 0 }); });
+    main.querySelectorAll("[data-here]").forEach(b => b.onclick = () => { b.textContent = "Finding…"; getPos().then(p => { const id = b.dataset.here; main.querySelector(`[data-la="${id}"]`).value = p.coords.latitude.toFixed(6); main.querySelector(`[data-lg="${id}"]`).value = p.coords.longitude.toFixed(6); b.textContent = `Got it (±${Math.round(p.coords.accuracy)} m)`; }, e => { b.textContent = "Use where I am"; alert(posError(e)); }); });
     document.getElementById("ckSaveLoc").onclick = async () => { const L = locs().map(l => { const la = parseFloat(main.querySelector(`[data-la="${l.id}"]`).value), lg = parseFloat(main.querySelector(`[data-lg="${l.id}"]`).value), r = parseInt(main.querySelector(`[data-lr="${l.id}"]`).value, 10);
         return { id: l.id, name: main.querySelector(`[data-ln="${l.id}"]`).value.trim() || l.name, lat: Number.isFinite(la) ? la : null, lng: Number.isFinite(lg) ? lg : null, radius: r > 0 ? r : 150 }; });
       try { await fb.setDoc(fb.doc(fs, "config", "attClockSet"), { locations: L, maxAcc: parseInt(document.getElementById("ckAcc").value, 10) || 50, threshold: parseFloat(document.getElementById("ckThr").value) || 0.5, by: X.email(), at: Date.now() }, { merge: true }); toast("Offices saved"); } catch (e) { toast("Not saved: " + (e.message || "try again")); } };

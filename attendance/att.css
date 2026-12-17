@@ -131,3 +131,5 @@ select[data-rd]{font:600 14px/1.2 var(--display);letter-spacing:.06em;padding:6p
 .clk-ring.on{border:3px solid var(--gold)}
 .clk-step{font:600 17px var(--body);text-align:center;margin:10px 0 0;min-height:24px}
 .clk-msg{font:600 15px var(--body);min-height:20px;margin:4px 0}
+.clk-perm{background:var(--surface);border:1px solid var(--gold);border-radius:12px;padding:14px;margin:8px 0 12px}
+.clk-perm ul{margin:8px 0 10px;padding-left:18px}
