@@ -2797,6 +2797,22 @@ async function fire() {
   m.onAuthStateChanged(auth, u => { fbUser = u; if (u) syncNow(false); else if (navigator.onLine) m.signInAnonymously(auth).catch(() => {}); if (tab === "export") render(); });
   return fb;
 }
+/* availability per shift for the Document control calendar (Finance): every machine's available, breakdown and maintenance hours from the
+   hour boxes and logged times, the same figures as the day sheets. Sent to the TKR app when it changes (at most once a minute). */
+let availSent = { at: 0, h: {} };
+async function availPublish() {
+  if (!fbUser || Date.now() - availSent.at < 60000) return; availSent.at = Date.now();
+  const yms = [today().slice(0, 7)]; if (+today().slice(8) <= 3) yms.unshift(addDays(today().slice(0, 7) + "-01", -1).slice(0, 7));
+  const r2 = v => Math.round(v * 100) / 100;
+  for (const ym of yms) { const out = {}, end = ym === today().slice(0, 7) ? today() : monthEnd(ym);
+    for (let d = ym + "-01"; d <= end; d = addDays(d, 1)) for (const sh of ["Day", "Night"]) { if (shiftWin(d, sh)[0] > Date.now()) continue;
+      const M = {}; let a = 0, b = 0, p = 0;
+      for (const [g, L] of fleet(d)) for (const mc of L) { if (offShift(mc, d, sh)) continue; const x = shiftSum(mc, d, sh); if (!x.filled && !x.down) continue;
+        M[mc] = [r2(x.avail), r2(x.BD), r2(x.PM), g]; a += x.avail; b += x.BD; p += x.PM; }
+      if (Object.keys(M).length) out[`${+d.slice(8)}|${sh[0]}`] = { a: r2(a), b: r2(b), p: r2(p), m: M }; }
+    const h = JSON.stringify(out); if (availSent.h[ym] === h) continue;
+    await fb.setDoc(fb.doc(fb.db, "ctrl", "avsum_" + ym), { kind: "avsum", ym: "avsum", month: ym, sh: out, at: Date.now(), v: 206 }); availSent.h[ym] = h; }
+}
 let syncT = 0; const syncSoon = () => { clearTimeout(syncT); syncT = setTimeout(() => syncNow(false), 4000); };
 async function syncNow(manual) {
   if (sync.busy || !navigator.onLine) { if (manual && !navigator.onLine) toast("No signal now. It sends by itself when there is signal."); return; }
@@ -2826,6 +2842,7 @@ async function syncNow(manual) {
       if (r.id && (!have || (r.editedAt || 0) > (have.editedAt || 0))) NW.push({ ...r, synced: r.editedAt }); }
     if (NW.length) await tx("readwrite", t => { const st = t.objectStore("rec"); for (const x of NW) st.put(x); }); let n = NW.length;
     const changed = n || sentN || manual; if (changed) { recs = await all(); bump(); } sync.changed = changed; dutyCheck(); await approvePhumi().catch(() => {}); if (me) { const W = e => console.warn(e); await backfillRigs().catch(W); await busUpdate().catch(W); await seedFleetReports().catch(W); await clearAhead().catch(W); await purgeFuture().catch(W); await undoDay21().catch(W); await restoreDay21().catch(W); await busesDown21().catch(W); await joinRuns().catch(W); await cof22().catch(W); await seedChats2().catch(e => console.warn(e)); await fixDown26().catch(e => console.warn(e)); await drillsZero().catch(e => console.warn(e)); await seedReports3().catch(e => console.warn(e)); await seedAreas().catch(e => console.warn(e)); await meterFix26().catch(e => console.warn(e)); await meterFix10n().catch(e => console.warn(e)); await night05().catch(e => console.warn(e)); await supportNight05().catch(e => console.warn(e)); await fixStarts05().catch(e => console.warn(e)); await fillEmpty05().catch(e => console.warn(e)); await seedShiftFrom(SH_06D).catch(e => console.warn(e)); await seedShiftFrom(SH_06N).catch(e => console.warn(e)); await since04().catch(e => console.warn(e)); await busDown06().catch(e => console.warn(e)); await ldvCarry06().catch(e => console.warn(e)); for (const S of [SH_07D, SH_07N, SH_08D, SH_08N]) await seedShiftFrom(S).catch(e => console.warn(e)); await bus09().catch(e => console.warn(e)); await busFix09().catch(e => console.warn(e)); await today09().catch(e => console.warn(e)); await reopen09().catch(e => console.warn(e)); await fix0809().catch(e => console.warn(e)); await add22().catch(e => console.warn(e)); await chats14().catch(e => console.warn(e)); await fixNight27().catch(e => console.warn(e)); await jcStops30().catch(e => console.warn(e)); await retire30().catch(e => console.warn(e)); await retire14().catch(e => console.warn(e)); autoPack30().catch(e => console.warn(e)).then(() => fix21()).catch(e => console.warn(e)); await seedSvc().catch(e => console.warn(e)); await healCells(); await fixNames().catch(e => console.warn(e)); await keepAchieved(); } else { await seedShiftFrom(SH_06D).catch(e => console.warn(e)); await seedShiftFrom(SH_06N).catch(e => console.warn(e)); await since04().catch(e => console.warn(e)); await busDown06().catch(e => console.warn(e)); await ldvCarry06().catch(e => console.warn(e)); for (const S of [SH_07D, SH_07N, SH_08D, SH_08N]) await seedShiftFrom(S).catch(e => console.warn(e)); await bus09().catch(e => console.warn(e)); await busFix09().catch(e => console.warn(e)); await today09().catch(e => console.warn(e)); await reopen09().catch(e => console.warn(e)); await fix0809().catch(e => console.warn(e)); await add22().catch(e => console.warn(e)); await chats14().catch(e => console.warn(e)); } sync.bad = bad; if (!bad) { sync.last = Date.now(); await metaSet("syncLast", sync.last); } liveWatch(yms); sync.msg = `Sent and checked ${new Date(Date.now()).toTimeString().slice(0, 5)}${n ? ` · ${n} changes from other devices` : ""}.`;
+    availPublish().catch(e => console.warn(e));
     if (manual) toast("The TKR app is up to date.");
   } catch (e) { console.warn(e); sync.msg = e?.code === "permission-denied" ? "The TKR app's Firebase rules don't allow New Control yet (Muneer publishes them once)." : "Couldn't reach the TKR app. It tries again by itself."; if (manual) toast(sync.msg); }
   sync.busy = false; if (sync.changed === 0 || sync.changed === false) { sync.changed = null; return; } sync.changed = null; if (canRedraw()) render(); else { clearTimeout(liveT); liveT = setTimeout(function again() { if (canRedraw()) render(); else liveT = setTimeout(again, 3000); }, 3000); }

@@ -118,3 +118,11 @@ tfoot td{border-top:2px solid var(--line)}
 html.embed .band,html.embed .tkr-back,html.embed #tabs{display:none!important}
 html.embed body{background:transparent}
 html.embed .wrap{padding-top:0}
+/* Machines available: hours box */
+.dctt button.dc.av{width:44px;height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;font-size:9.5px;font-weight:600;line-height:1.15;background:#f4f1ea;color:#141006}
+.dctt button.dc.av .bd{color:#b03a2e}.dctt button.dc.av b{font-size:10.5px}
+.dctt button.dc.av.nofr{outline:1px dashed #b03a2e;outline-offset:-3px}
+.dctt .avm{display:flex;flex-direction:column;font-size:12px}.dctt .avm small{color:#b03a2e;font-weight:600;font-size:10px}
+.avbox{border:1px solid var(--line,#e2dccd);border-radius:10px;padding:10px;margin-top:12px}
+.avtiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.avtiles div{background:#f4f1ea;border-radius:8px;padding:6px 8px}.avtiles small{display:block;color:#6b6558;font-size:11px}.avtiles b{font-size:18px}.avtiles .bd b{color:#b03a2e}
+.avt{width:100%;border-collapse:collapse;font-size:13px}.avt th,.avt td{border-bottom:1px solid var(--line,#e2dccd);padding:4px 6px;text-align:right}.avt th:first-child,.avt td:first-child{text-align:left}.avt td.bd{color:#b03a2e;font-weight:600}

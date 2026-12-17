@@ -154,10 +154,14 @@ function dctSub() {
   const u1 = onSnapshot(doc(db, "fin", "dct-" + dctYm), s => { dct = (s.exists() && s.data().cells) || {}; soft(); }, e => console.warn(e));
   const u2 = onSnapshot(query(collection(db, "fin"), where("kind", "==", "dctf"), where("ym", "==", dctYm)), s => { dctFiles = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.at || 0) - (b.at || 0)); soft(); }, e => console.warn(e));
   const u3 = onSnapshot(query(collection(db, "ctrl"), where("ym", "==", dctYm), where("kind", "==", "doc")), s => { ctrlDocs = s.docs.map(d => d.data()).filter(r => !r.deleted && r.fid && dctCodeOf(r.type)); soft(); }, e => console.warn(e));
-  dctUnsub = () => { u1(); u2(); u3(); };
+  const u4 = onSnapshot(doc(db, "ctrl", "avsum_" + dctYm), s => { avsum = (s.exists() && s.data().sh) || {}; avAt = s.exists() ? s.data().at || 0 : 0; soft(); }, e => console.warn(e));
+  dctUnsub = () => { u1(); u2(); u3(); u4(); };
 }
 /* checklists, job cards and breakdown reports already uploaded in New Control show in the same boxes, read-only here */
-let ctrlDocs = [];
+let ctrlDocs = [], avsum = {}, avAt = 0;
+/* Machines available: hours from New Control (control room hour boxes and logged breakdowns), per shift */
+const hmF = h => { const t = Math.round((h || 0) * 60); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`; };
+const pcF = (a, d) => a + d > 0 ? Math.round(a / (a + d) * 1000) / 10 : null;
 const dctCodeOf = t => /service job card/i.test(t || "") ? "SER JC" : /checklist/i.test(t || "") ? "CL" : /^job card/i.test(t || "") ? "JC" : /breakdown report/i.test(t || "") ? "BR" : /attendance/i.test(t || "") ? "AR" : /fleet report/i.test(t || "") ? "MA" : "";
 const ctrlAsFiles = () => ctrlDocs.map(r => ({ id: "ctrl:" + r.id, ctrl: r, key: `${dctCodeOf(r.type)}|${+r.date.slice(8, 10)}|${r.shift === "Night" ? "N" : "D"}`, m: r.machine || "", name: (r.machine ? r.machine + " – " : "") + r.name, code: dctCodeOf(r.type), day: +r.date.slice(8, 10), shift: r.shift === "Night" ? "N" : "D" }));
 const dctFilesOf = k => [...dctFiles, ...ctrlAsFiles()].filter(f => f.key === k);
@@ -170,6 +174,16 @@ function dctShow(x, name) {
   const bin = atob(x.data.split(",")[1]), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
   return URL.createObjectURL(new Blob([u8], { type: x.type || "application/octet-stream" }));
 }
+/* MA box opened: each machine's hours that shift, checked against the fleet report and the pre-use checklists */
+function avPanel(d, sh) {
+  const A = avsum[d + "|" + sh]; if (!A) return `<p class="muted">No control room hours for this shift in New Control yet.</p>`;
+  const L = Object.entries(A.m).sort((x, y) => (x[1][3] || "").localeCompare(y[1][3] || "") || x[0].localeCompare(y[0])), key = "|" + d + "|" + sh;
+  const fr = dctFilesOf("MA" + key).length, cl = new Set(dctFilesOf("CL" + key).map(f => f.m)), noCl = L.filter(([mc, x]) => x[0] > 0 && /^TKRH/.test(mc) && !cl.has(mc)).map(([mc]) => mc);
+  const pc = pcF(A.a, A.b + A.p);
+  return `<div class="avbox"><div class="avtiles"><div><small>Available</small><b>${hmF(A.a)}</b></div><div class="bd"><small>Breakdown</small><b>${hmF(A.b)}</b></div><div><small>Maintenance</small><b>${hmF(A.p)}</b></div><div><small>Availability</small><b>${pc == null ? "–" : pc + "%"}</b></div></div>
+    <p class="muted" style="margin:6px 0">From the control room hours in New Control (hour boxes and logged breakdowns). Checked against: fleet report ${fr ? "<b style='color:#1e7d4f'>uploaded</b>" : "<b style='color:#b03a2e'>not uploaded</b>"} · rockbreaker checklists ${noCl.length ? `<b style="color:#b03a2e">missing for ${noCl.map(esc).join(", ")}</b> (they had available hours)` : "<b style='color:#1e7d4f'>there for every rockbreaker that worked</b>"}.</p>
+    <table class="avt"><thead><tr><th>Machine</th><th>Available</th><th>Breakdown</th><th>Maintenance</th><th>%</th></tr></thead><tbody>${L.map(([mc, x]) => { const p = pcF(x[0], x[1] + x[2]); return `<tr><td>${esc(mc)}</td><td>${hmF(x[0])}</td><td${x[1] ? ' class="bd"' : ""}>${hmF(x[1])}</td><td>${hmF(x[2])}</td><td>${p == null ? "–" : p + "%"}</td></tr>`; }).join("")}</tbody></table></div>`;
+}
 function dctPanel() {
   const [c, d, sh] = dctOpen.split("|"), row = DCT.flatMap(([, L]) => L).find(x => x[0] === c); if (!row) return "";
   const [y, m] = dctYm.split("-").map(Number), v = dct[dctOpen] || (sh === "D" ? dct[c + "|" + d] : "") || "", F = dctFilesOf(dctOpen);
@@ -178,6 +192,7 @@ function dctPanel() {
   return `<div class="scrim" data-dctclose="1"><div class="panel dpanel" role="dialog" aria-label="${esc(row[1])}">
     <div class="row" style="justify-content:space-between;align-items:flex-start"><div><h2 style="margin:0">${esc(c)} · ${esc(row[1])}</h2><p class="muted" style="margin:4px 0 0">${esc(when)}</p></div><button type="button" class="ghost sm" data-dctclose="1">Close</button></div>
     <div class="dstat">${[["✓", "Received"], ["✗", "Outstanding"], ["N/A", "Not needed"], ["", "Clear"]].map(([x, t]) => `<button type="button" class="${v === x && x ? "on " : ""}${x === "✓" ? "ok" : x === "✗" ? "no" : x ? "na" : ""}" data-dctset="${x}">${x ? x + " " : ""}${t}</button>`).join("")}</div>
+    ${c === "MA" ? avPanel(d, sh) : ""}
     <h3 style="margin:14px 0 6px">${DCT_MACH.includes(c) ? "Documents per machine" : "Documents"}</h3><p class="muted" style="margin:0 0 8px">PDF or photo. Attaching a document marks the box received.</p>
     ${DCT_MACH.includes(c) ? DCT_FLEET.map(([g, L]) => `<div class="dgrph">${esc(g)}</div>` + L.map(mc => slot(mc, mc)).join("")).join("") + (() => { const known = new Set(DCT_FLEET.flatMap(([, L]) => L)), other = [...new Set(F.map(f => f.m || "").filter(x => !known.has(x)))]; return other.length ? `<div class="dgrph">Other</div>` + other.map(mc => slot(mc, mc || "No machine")).join("") : ""; })() : slot("", "Documents for this shift")}
   </div></div>`;
@@ -202,15 +217,18 @@ function dctView() {
   const val = (c, d, s) => dct[c + "|" + d + "|" + s] || (s === "D" ? dct[c + "|" + d] : "") || (ctrlK.has(c + "|" + d + "|" + s) ? "✓" : "");
   const all = DCT.flatMap(([, L]) => L), toDate = all.length * shifts.length;
   const got = all.reduce((k, [c]) => k + shifts.filter(x => { const [d, s] = x.split("|"); return ["✓", "N/A"].includes(val(c, d, s)); }).length, 0);
-  const cell = (c, d, s) => { const v = val(c, d, s), nf = dctFilesOf(c + "|" + d + "|" + s).length; return `<td class="${s === "N" ? "nt " : "dy "}${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}"><button type="button" class="dc ${v === "✓" ? "ok" : v === "✗" ? "no" : v ? "na" : ""}" data-dct="${esc(c)}|${d}|${s}" aria-label="${esc(c)} day ${d} ${s === "D" ? "day" : "night"} shift: ${v || "not marked"}${nf ? ", " + nf + " documents" : ""}">${v}${nf ? `<i class="nf">${nf}</i>` : ""}</button></td>`; };
+  const avCell = (d, s) => { const A = avsum[d + "|" + s], nf = dctFilesOf("MA|" + d + "|" + s).length; if (!A) return "";
+    const pc = pcF(A.a, A.b + A.p);
+    return `<td class="${s === "N" ? "nt " : "dy "}${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}"><button type="button" class="dc av${nf ? "" : " nofr"}" data-dct="MA|${d}|${s}" aria-label="MA day ${d} ${s === "D" ? "day" : "night"} shift: available ${hmF(A.a)}, breakdown ${hmF(A.b)}, ${pc ?? "-"}%${nf ? ", fleet report uploaded" : ", no fleet report"}"><span>${hmF(A.a)}</span><span class="bd">${hmF(A.b)}</span><b>${pc == null ? "–" : Math.round(pc) + "%"}</b></button></td>`; };
+  const cell = (c, d, s) => { if (c === "MA") { const x = avCell(d, s); if (x) return x; } const v = val(c, d, s), nf = dctFilesOf(c + "|" + d + "|" + s).length; return `<td class="${s === "N" ? "nt " : "dy "}${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}"><button type="button" class="dc ${v === "✓" ? "ok" : v === "✗" ? "no" : v ? "na" : ""}" data-dct="${esc(c)}|${d}|${s}" aria-label="${esc(c)} day ${d} ${s === "D" ? "day" : "night"} shift: ${v || "not marked"}${nf ? ", " + nf + " documents" : ""}">${v}${nf ? `<i class="nf">${nf}</i>` : ""}</button></td>`; };
   return `<section class="card dct"><div class="row" style="justify-content:space-between;align-items:flex-start;gap:10px">
     <div><h2 style="margin:0">Daily document control</h2><p class="muted" style="margin:4px 0 0">Each day has a Day and a Night shift box. Tap a box to attach the documents (per machine) and mark it ✓ received · ✗ outstanding · N/A not needed. The small number shows how many documents are attached. Grey columns are weekends.</p></div>
     <div class="row"><button type="button" class="primary sm" data-dctpdf="1">Print</button><button type="button" class="ghost sm" data-dctm="-1" aria-label="Previous month">‹</button><b style="min-width:130px;text-align:center">${esc(mon)}</b><button type="button" class="ghost sm" data-dctm="1" aria-label="Next month">›</button></div></div>
     <div class="dctsum"><span><b>${got}</b> of ${toDate} received up to ${shifts.length ? (past ? "month end" : "this shift") : "–"}</span>${shifts.length ? `<span class="${toDate - got ? "bad" : "good"}"><b>${toDate - got}</b> outstanding or not marked</span>` : ""}</div>
     <div class="dctwrap"><table class="dctt"><thead><tr><th class="c" rowspan="2">Code</th><th class="d" rowspan="2">Document</th>${days.map(d => `<th colspan="2" class="${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}">${d}<small>${dn(d)}</small></th>`).join("")}<th class="dd" rowspan="2">Shifts done</th></tr>
     <tr class="sh">${days.map(d => `<th class="${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}">D</th><th class="nt ${wk(d) ? "we" : ""}${isT(d) ? " td" : ""}">N</th>`).join("")}</tr></thead>
-    <tbody>${DCT.map(([g, L]) => `<tr class="grp"><td colspan="${n * 2 + 3}">${g}</td></tr>` + L.map(([c, t]) => `<tr><td class="c">${esc(c)}</td><td class="d">${esc(t)}</td>${days.map(d => cell(c, d, "D") + cell(c, d, "N")).join("")}<td class="dd">${days.reduce((k, d) => k + ["D", "N"].filter(s => val(c, d, s) === "✓").length, 0)}</td></tr>`).join("")).join("")}</tbody></table></div>
-    <p class="muted" style="margin:8px 0 0">D = day shift (06:00–18:00) · N = night shift (18:00–06:00)</p></section>${dctOpen ? dctPanel() : ""}`;
+    <tbody>${DCT.map(([g, L]) => `<tr class="grp"><td colspan="${n * 2 + 3}">${g}</td></tr>` + L.map(([c, t]) => `<tr><td class="c">${esc(c)}</td><td class="d">${esc(t)}</td>${days.map(d => cell(c, d, "D") + cell(c, d, "N")).join("")}<td class="dd">${c === "MA" && Object.keys(avsum).length ? (() => { const T = Object.values(avsum).reduce((t, x) => ({ a: t.a + x.a, b: t.b + x.b, p: t.p + x.p }), { a: 0, b: 0, p: 0 }), pc = pcF(T.a, T.b + T.p); return `<span class="avm" title="Month: available ${hmF(T.a)}, breakdown ${hmF(T.b)}, maintenance ${hmF(T.p)}">${pc == null ? "–" : pc + "%"}<small>BD ${hmF(T.b)}</small></span>`; })() : days.reduce((k, d) => k + ["D", "N"].filter(s => val(c, d, s) === "✓").length, 0)}</td></tr>`).join("")).join("")}</tbody></table></div>
+    <p class="muted" style="margin:8px 0 0">D = day shift (06:00–18:00) · N = night shift (18:00–06:00) · Machines available (MA): top = available hours, red = breakdown hours, bottom = availability % (available ÷ available + breakdown + maintenance), from the control room hours in New Control. A dashed border means no fleet report is uploaded for that shift. Tap a box for each machine.</p></section>${dctOpen ? dctPanel() : ""}`;
 }
 async function dctClick(b) {
   if (b.dataset.dctpdf) return dctPdf();
