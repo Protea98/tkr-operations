@@ -126,3 +126,4 @@ html.embed .wrap{padding-top:0}
 .avbox{border:1px solid var(--line,#e2dccd);border-radius:10px;padding:10px;margin-top:12px}
 .avtiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.avtiles div{background:#f4f1ea;border-radius:8px;padding:6px 8px}.avtiles small{display:block;color:#6b6558;font-size:11px}.avtiles b{font-size:18px}.avtiles .bd b{color:#b03a2e}
 .avt{width:100%;border-collapse:collapse;font-size:13px}.avt th,.avt td{border-bottom:1px solid var(--line,#e2dccd);padding:4px 6px;text-align:right}.avt th:first-child,.avt td:first-child{text-align:left}.avt td.bd{color:#b03a2e;font-weight:600}
+.dctt button.dc.av i.gp{position:absolute;right:1px;top:1px;font-style:normal;font-size:8.5px;line-height:1;padding:1px 3px;border-radius:6px;background:#b03a2e;color:#fff}

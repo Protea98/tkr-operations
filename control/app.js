@@ -2806,10 +2806,10 @@ async function availPublish() {
   const r2 = v => Math.round(v * 100) / 100;
   for (const ym of yms) { const out = {}, end = ym === today().slice(0, 7) ? today() : monthEnd(ym);
     for (let d = ym + "-01"; d <= end; d = addDays(d, 1)) for (const sh of ["Day", "Night"]) { if (shiftWin(d, sh)[0] > Date.now()) continue;
-      const M = {}; let a = 0, b = 0, p = 0;
-      for (const [g, L] of fleet(d)) for (const mc of L) { if (offShift(mc, d, sh)) continue; const x = shiftSum(mc, d, sh); if (!x.filled && !x.down) continue;
+      const M = {}, E = {}; let a = 0, b = 0, p = 0;   // E: on site but no hour boxes filled that shift (hour meter hours, if a closing was typed)
+      for (const [g, L] of fleet(d)) for (const mc of L) { if (offShift(mc, d, sh)) continue; const x = shiftSum(mc, d, sh); if (!x.filled && !x.down) { const h = shiftMachHrs(d, mc, sh); E[mc] = h ? r2(h) : 0; continue; }
         M[mc] = [r2(x.avail), r2(x.BD), r2(x.PM), g]; a += x.avail; b += x.BD; p += x.PM; }
-      if (Object.keys(M).length) out[`${+d.slice(8)}|${sh[0]}`] = { a: r2(a), b: r2(b), p: r2(p), m: M }; }
+      if (Object.keys(M).length || Object.keys(E).length) out[`${+d.slice(8)}|${sh[0]}`] = { a: r2(a), b: r2(b), p: r2(p), m: M, e: E }; }
     const h = JSON.stringify(out); if (availSent.h[ym] === h) continue;
     await fb.setDoc(fb.doc(fb.db, "ctrl", "avsum_" + ym), { kind: "avsum", ym: "avsum", month: ym, sh: out, at: Date.now(), v: 206 }); availSent.h[ym] = h; }
 }
