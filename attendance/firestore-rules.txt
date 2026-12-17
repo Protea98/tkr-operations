@@ -38,3 +38,22 @@
       allow read: if attViewer();
       allow write: if attCapturer();
     }
+    // clocking by radius and face scan: admin gives an employee access (attStaff), sets the offices (config/attClockSet) and enrols the face template (attFaces)
+    match /config/attClockSet {
+      allow read: if attEmail() != "";
+      allow write: if attAdmin();
+    }
+    match /attStaff/{em} {
+      allow read: if attEmail() == em || attViewer();
+      allow write: if attAdmin();
+    }
+    match /attFaces/{em} {
+      allow read: if attEmail() == em || attAdmin();
+      allow write: if attAdmin();
+    }
+    match /attClock/{id} {
+      allow create: if attEmail() != "" && request.resource.data.email == attEmail() && exists(/databases/$(database)/documents/attStaff/$(attEmail()));
+      allow read: if attViewer() || (attEmail() != "" && resource.data.email == attEmail());
+      allow update: if attCapturer();
+      allow delete: if attAdmin();
+    }

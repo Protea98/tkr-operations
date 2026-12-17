@@ -1,14 +1,14 @@
 // Opens the app straight from the phone (fast, works with no signal) and fetches any update in the
 // background; the update shows the next time the app is opened. Bump VERSION when the app files change.
 // Firebase traffic (other websites) is never touched here; Firebase keeps its own offline copy.
-const VERSION = "v422";
+const VERSION = "v423";
 const FILES = ["./", "index.html", "install.html", "style.css", "manifest.webmanifest",
   "icons/icon-192.png", "icons/icon-512.png", "icons/maskable-192.png", "icons/maskable-512.png", "icons/logo-96.png",
   "lib/xlsx.full.min.js", "lib/jszip.min.js", "lib/firebase.js", "lib/exceljs.min.js", "lib/deliver.js", "lib/oct2026.js", "lib/jspdf.umd.min.js", "lib/jspdf.plugin.autotable.min.js", "lib/nav.js", "lib/ui.js", "lib/fleet.css",
   "get/", "get/index.html", "get/style.css", "get/app.js",
   "tasks/", "tasks/index.html", "tasks/tasks.css", "tasks/app.js",
   "forecast/", "forecast/index.html", "forecast/fc.css", "forecast/app.js", "forecast/drill.js", "lib/sharepoint.js", "lib/msal-browser.min.js", "auth.html",
-  "attendance/", "attendance/index.html", "attendance/att.css", "attendance/app.js",
+  "attendance/", "attendance/index.html", "attendance/att.css", "attendance/app.js", "attendance/clock.js", "lib/face/face-api.js",
   "stores/", "stores/index.html", "stores/st.css", "stores/app.js",
   "hr/", "hr/index.html", "hr/hr.css", "hr/app.js",
   "training/", "training/index.html", "training/tr.css", "training/app.js",

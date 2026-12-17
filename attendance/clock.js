@@ -1,0 +1,206 @@
+/* TKR Attendance – clocking by radius and face scan.
+   An employee signs in with the username and password admin gave them, taps Clock in or Clock out, the phone checks
+   that they are inside the radius of their office, then a live face scan (blink or head turn) is matched with the face
+   HR enrolled. Both pass: the clocking is accepted. Either fails: rejected or flagged for a manager to approve with a reason.
+   Face matching runs on the phone (face-api, free, no paid cloud service). Only a 128-number face template is kept, never a photo. */
+const FACE_LIB = "../lib/face/face-api.js", FACE_MODELS = "../lib/face/models";
+const DEF_LOCS = [{ id: "head", name: "Head office", lat: null, lng: null, radius: 150 }, { id: "site", name: "Site office", lat: null, lng: null, radius: 150 }];
+const pad = n => String(n).padStart(2, "0");
+const isoD = d => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+const tm = ms => { const d = new Date(ms); return pad(d.getHours()) + ":" + pad(d.getMinutes()); };
+const hmOf = h => { const t = Math.round(h * 60); return Math.floor(t / 60) + ":" + pad(t % 60); };
+const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const dmy = s => s.slice(8, 10) + "/" + s.slice(5, 7) + "/" + s.slice(0, 4);
+function distM(a, b) { const R = 6371000, r = x => x * Math.PI / 180, dLat = r(b.lat - a.lat), dLng = r(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLng / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); }
+const eDist = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += (a[i] - b[i]) ** 2; return Math.sqrt(s); };
+const avg = L => L[0].map((_, i) => L.reduce((s, v) => s + v[i], 0) / L.length);
+const ear = p => { const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y); return (d(p[1], p[5]) + d(p[2], p[4])) / (2 * d(p[0], p[3])); };
+
+export function makeClock(X) {
+  // X: { fs, fb, email(), isAdmin(), canWrite(), canView(), emps(), toast, esc, firebaseConfig }
+  const { fs, fb, toast, esc } = X;
+  let SET = null, setUnsub = null;
+  let aMsg = "";
+  const C = { from: null, to: null, list: [], key: "", loading: false, staff: null, staffUnsub: null, flagsUnsub: null, flags: [] };
+  function watchSet(cb) { if (setUnsub) return; setUnsub = fb.onSnapshot(fb.doc(fs, "config", "attClockSet"), d => { SET = d.exists() ? d.data() : {}; cb && cb(); }, () => { SET = {}; cb && cb(); }); }
+  const locs = () => { const L = (SET && SET.locations) || []; return DEF_LOCS.map(d => ({ ...d, ...(L.find(x => x.id === d.id) || {}) })); };
+  const thr = () => (SET && +SET.threshold) || 0.5, maxAcc = () => (SET && +SET.maxAcc) || 50;
+
+  /* ---------- face scanning (shared by enrolment and clocking) ---------- */
+  let faceReady = null;
+  function loadFace() { if (faceReady) return faceReady;
+    faceReady = new Promise((res, rej) => { if (window.faceapi) return res(); const s = document.createElement("script"); s.src = FACE_LIB; s.onload = res; s.onerror = () => rej(new Error("The face scanner could not load. Check your signal.")); document.head.appendChild(s); })
+      .then(() => Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri(FACE_MODELS), faceapi.nets.faceLandmark68Net.loadFromUri(FACE_MODELS), faceapi.nets.faceRecognitionNet.loadFromUri(FACE_MODELS)]))
+      .catch(e => { faceReady = null; throw e; });
+    return faceReady; }
+  /* opens the camera in a panel, waits for a live face (a blink or a head turn), then returns the average template of 3 frames */
+  function scanFace(title, hint) {
+    return new Promise((resolve, reject) => {
+      const host = document.getElementById("sheetHost"), wrap = document.createElement("div"); wrap.className = "scrim clk-bg";
+      wrap.innerHTML = `<div class="panel clk-panel"><h3 style="margin:0 0 6px">${esc(title)}</h3><p class="note" id="ckHint" style="margin:0 0 10px">${esc(hint || "Loading the face scanner…")}</p>
+        <div class="clk-cam"><video id="ckVid" playsinline muted autoplay></video><div class="clk-ring" id="ckRing"></div></div>
+        <p class="clk-step" id="ckStep">Starting the camera…</p><button class="btn" id="ckCancel" type="button" style="width:100%;min-height:48px;margin-top:10px">Cancel</button></div>`;
+      host.appendChild(wrap);
+      let stream = null, stop = false, timer = null;
+      const done = (err, val) => { stop = true; clearTimeout(timer); if (stream) stream.getTracks().forEach(t => t.stop()); wrap.remove(); err ? reject(err) : resolve(val); };
+      wrap.querySelector("#ckCancel").onclick = () => done(new Error("cancel"));
+      const step = t => { const el = wrap.querySelector("#ckStep"); if (el) el.textContent = t; };
+      (async () => {
+        try { await loadFace(); } catch (e) { return done(e); }
+        try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } }, audio: false }); }
+        catch (e) { return done(new Error("The camera could not open. Allow the camera for this app and try again.")); }
+        const v = wrap.querySelector("#ckVid"); v.srcObject = stream; await v.play().catch(() => {});
+        const opt = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
+        let base = null, closed = false, blink = false, nx0 = null, left = false, right = false, live = false; const t0 = Date.now(), got = [];
+        wrap.querySelector("#ckHint").textContent = "Look at the camera with good light. Take off sunglasses; a helmet can stay on if your face shows.";
+        const loop = async () => { if (stop) return;
+          if (Date.now() - t0 > 45000) return done(new Error("timeout"));
+          let r = null; try { r = await faceapi.detectSingleFace(v, opt).withFaceLandmarks(); } catch (e) {}
+          if (stop) return;
+          if (!r) { step("No face found – hold the phone in front of your face."); wrap.querySelector("#ckRing").className = "clk-ring"; timer = setTimeout(loop, 150); return; }
+          wrap.querySelector("#ckRing").className = "clk-ring on";
+          if (!live) { const P = r.landmarks.positions, e = (ear(P.slice(36, 42)) + ear(P.slice(42, 48))) / 2;
+            base = base == null ? e : Math.max(base * 0.98, e);
+            if (e < base * 0.72) closed = true; else if (closed && e > base * 0.88) blink = true;
+            const eyeMid = (P[39].x + P[42].x) / 2, w = Math.abs(P[45].x - P[36].x) || 1, nx = (P[30].x - eyeMid) / w;
+            if (nx0 == null) nx0 = nx; if (nx - nx0 > 0.12) right = true; if (nx0 - nx > 0.12) left = true;
+            live = blink || (left && right);
+            step(live ? "Live check passed – hold still…" : Date.now() - t0 > 8000 ? "Blink, or turn your head slowly left and right." : "Blink your eyes.");
+            timer = setTimeout(loop, 90); return; }
+          try { const d = await faceapi.detectSingleFace(v, opt).withFaceLandmarks().withFaceDescriptor(); if (d) got.push(Array.from(d.descriptor)); } catch (e) {}
+          if (got.length >= 3) return done(null, { desc: avg(got), live: blink ? "blink" : "head turn" });
+          timer = setTimeout(loop, 120); };
+        loop();
+      })();
+    });
+  }
+
+  /* ---------- the employee's own page ---------- */
+  async function staffView(main, me) {
+    watchSet(() => paint());
+    let busy = false, last = [], lastMsg = "";
+    const loadMine = async () => { try { const s = await fb.getDocs(fb.query(fb.collection(fs, "attClock"), fb.where("email", "==", me.email))); last = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => b.at - a.at); } catch (e) { last = []; } paint(); };
+    function paint() { if (busy) return;
+      const today = isoD(new Date()), T = last.filter(x => x.date === today), lastOk = last.find(x => x.status !== "rejected"), nextDir = lastOk && lastOk.dir === "IN" && lastOk.date >= isoD(new Date(Date.now() - 864e5)) ? "OUT" : "IN";
+      const L = locs().filter(l => (me.locations || []).includes(l.id));
+      main.innerHTML = `<div class="clk-home"><h2 class="sheet-h" style="margin-top:6px">Hello ${esc(me.name || "")} <small>${esc(me.number || "")}</small></h2>
+        <p class="note">${new Date().toLocaleDateString("en-ZA", { weekday: "long", day: "numeric", month: "long" })} · you clock at ${L.map(l => esc(l.name)).join(" or ") || "no office yet – ask admin"}</p>
+        <div class="clk-btns"><button class="btn ${nextDir === "IN" ? "gold" : ""} clk-big" data-ck="IN">Clock in</button><button class="btn ${nextDir === "OUT" ? "gold" : ""} clk-big" data-ck="OUT">Clock out</button></div>
+        <p class="clk-msg" id="ckMsg" role="status">${esc(lastMsg)}</p>
+        <h2 class="sheet-h">Today</h2>${T.length ? `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Time</th><th style="text-align:left">Clocking</th><th style="text-align:left">Result</th></tr></thead><tbody>${T.map(x => `<tr><td>${tm(x.at)}</td><td>${esc(x.locName || "")} ${x.dir}</td><td>${stTag(x)}</td></tr>`).join("")}</tbody></table></div>` : '<p class="note">No clockings yet today.</p>'}
+        ${me.requireFace !== false && !me.enrolled ? '<p class="note" style="color:var(--bad)">Your face is not enrolled yet. Your clockings will go to your manager for approval until HR enrols your face.</p>' : ""}</div>`;
+      main.querySelectorAll("[data-ck]").forEach(b => b.onclick = () => clockNow(b.dataset.ck)); }
+    async function clockNow(dir) { if (busy) return; busy = true; const msg = t => { lastMsg = t; const el = document.getElementById("ckMsg"); if (el) el.textContent = t; };
+      main.querySelectorAll("[data-ck]").forEach(b => b.disabled = true); msg("Checking where you are…");
+      const L = locs().filter(l => (me.locations || []).includes(l.id) && l.lat != null && l.lng != null);
+      const rec = { email: me.email, empId: me.empId || "", name: me.name || "", number: me.number || "", dir, at: Date.now(), date: isoD(new Date()), ua: navigator.userAgent.slice(0, 120) };
+      const save = async r => { try { await fb.addDoc(fb.collection(fs, "attClock"), r); } catch (e) { toast("Not saved: " + (e.message || "try again")); } };
+      try {
+        if (!L.length) { msg("Your office location is not set up yet. Ask admin."); return; }
+        let pos; try { pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: true, timeout: 25000, maximumAge: 0 })); }
+        catch (e) { msg(e && e.code === 1 ? "Location is blocked. Allow location for this app in your phone settings, then try again." : "Your location could not be found. Go outside or near a window and try again."); return; }
+        const here = { lat: pos.coords.latitude, lng: pos.coords.longitude }, acc = Math.round(pos.coords.accuracy || 0);
+        const near = L.map(l => ({ l, d: Math.round(distM(here, l)) })).sort((a, b) => (a.d - a.l.radius) - (b.d - b.l.radius))[0];
+        Object.assign(rec, { lat: +here.lat.toFixed(6), lng: +here.lng.toFixed(6), acc, locId: near.l.id, locName: near.l.name, dist: near.d, radius: near.l.radius });
+        if (near.d > near.l.radius + Math.min(acc, 30)) { await save({ ...rec, status: "rejected", why: `Outside the radius: ${near.d} m from ${near.l.name} (allowed ${near.l.radius} m)` });
+          msg(`Not clocked: you are ${near.d} m from ${near.l.name}. You must be within ${near.l.radius} m. Move closer and try again.`); return; }
+        const flags = []; if (acc > maxAcc()) flags.push(`Weak GPS accuracy (±${acc} m)`);
+        if (me.requireFace === false) { rec.face = "not required"; }
+        else { const F = await fb.getDoc(fb.doc(fs, "attFaces", me.email)).catch(() => null);
+          if (!F || !F.exists()) { flags.push("Face not enrolled"); rec.face = "not enrolled"; }
+          else { const tmpl = F.data().desc; let best = 9, tries = 0, live = "";
+            while (tries < 3) { tries++; msg(`Face scan ${tries} of 3…`);
+              let s; try { s = await scanFace(`Clock ${dir === "IN" ? "in" : "out"} · face scan`, tries > 1 ? "Try again: face the camera straight, in good light." : ""); }
+              catch (e) { if (e.message === "cancel") { msg("Clocking cancelled."); return; } if (e.message !== "timeout") { msg(e.message); return; } continue; }
+              live = s.live; best = Math.min(best, eDist(s.desc, tmpl)); if (best <= thr()) break; }
+            rec.score = +best.toFixed(3); rec.tries = tries; rec.live = live;
+            if (best > thr()) { flags.push(best >= 9 ? "No live face scan" : "Face not matched"); rec.face = "not matched"; } else rec.face = "matched"; } }
+        if (flags.length) { const why = prompt(`Your clocking needs your manager's approval (${flags.join(", ")}). Give a reason, e.g. dust, PPE, poor light:`) || "";
+          await save({ ...rec, status: "flagged", why: flags.join(", "), reason: why.slice(0, 200) }); msg(`Saved for approval: ${flags.join(", ")}. Your manager will approve or reject it.`); }
+        else { await save({ ...rec, status: "accepted", why: "" }); msg(`Clocked ${dir === "IN" ? "in" : "out"} at ${tm(rec.at)} · ${rec.locName}, ${rec.dist} m away.`); toast(`Clocked ${dir === "IN" ? "in" : "out"} ${tm(rec.at)}`); }
+      } finally { busy = false; await loadMine(); } }
+    paint(); loadMine();
+  }
+  const stTag = x => x.status === "accepted" ? '<b style="color:var(--ok,#4caf50)">Accepted</b>' : x.status === "flagged" ? '<b style="color:var(--gold)">Waiting for approval</b>' : x.status === "approved" ? '<b style="color:var(--ok,#4caf50)">Approved</b>' : `<b style="color:var(--bad)">${x.status === "declined" ? "Declined" : "Rejected"}</b>`;
+
+  /* ---------- the managers' page: approvals, the clocking record, and (admin) offices and employee access ---------- */
+  function view(main, rerender) {
+    watchSet(() => rerender());
+    const today = isoD(new Date()); if (!C.from) { C.from = isoD(new Date(Date.now() - 6 * 864e5)); C.to = today; }
+    if (!C.flagsUnsub) C.flagsUnsub = fb.onSnapshot(fb.query(fb.collection(fs, "attClock"), fb.where("status", "==", "flagged")), s => { C.flags = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => a.at - b.at); rerender(); }, () => {});
+    if (X.isAdmin() && !C.staffUnsub) C.staffUnsub = fb.onSnapshot(fb.collection(fs, "attStaff"), s => { C.staff = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.name || "").localeCompare(b.name || "")); rerender(); }, () => { C.staff = []; });
+    const key = C.from + "|" + C.to; if (C.key !== key) { C.key = key; C.loading = true;
+      fb.getDocs(fb.query(fb.collection(fs, "attClock"), fb.where("date", ">=", C.from), fb.where("date", "<=", C.to))).then(s => { C.list = s.docs.map(d => ({ id: d.id, ...d.data() })); C.loading = false; rerender(); }, e => { C.loading = false; C.list = []; toast("Could not load the clockings: " + (e.message || e)); }); }
+    const fl = C.flags;
+    let h = `<h2 class="sheet-h" style="margin-top:6px">Waiting for approval <small>${fl.length}</small></h2>`
+      + (fl.length ? `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Employee</th><th style="text-align:left">Clocking</th><th style="text-align:left">Why</th><th></th></tr></thead><tbody>${fl.map(x => `<tr><td><b>${esc(x.name)}</b><br><small class="note">${esc(x.number || "")}</small></td><td>${dmy(x.date)} ${tm(x.at)}<br><small class="note">${esc(x.locName || "")} ${x.dir} · ${x.dist ?? "-"} m${x.acc ? " · ±" + x.acc + " m" : ""}${x.score != null ? " · face " + x.score : ""}</small></td><td>${esc(x.why)}${x.reason ? `<br><small class="note">"${esc(x.reason)}"</small>` : ""}</td><td style="white-space:nowrap">${X.canWrite() ? `<button class="btn sm gold" data-ok="${x.id}">Approve</button> <button class="btn sm" data-no="${x.id}">Decline</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : '<p class="note">Nothing waiting.</p>');
+    // clocking record, one row per day per employee, like the slide
+    const ok = C.list.filter(x => x.status === "accepted" || x.status === "approved").sort((a, b) => a.at - b.at), by = {};
+    ok.forEach(x => (by[x.email] = by[x.email] || { name: x.name, number: x.number, L: [] }).L.push(x));
+    const rows = E => { const out = []; let open = null; for (const x of E.L) { if (x.dir === "IN") { if (open) out.push([open, null]); open = x; } else { out.push([open, x]); open = null; } } if (open) out.push([open, null]); return out; };
+    h += `<h2 class="sheet-h">Clocking record <small>${dmy(C.from)} – ${dmy(C.to)}</small></h2>
+      <div class="bar"><label class="note">From <input type="date" id="ckFrom" value="${C.from}"></label><label class="note">To <input type="date" id="ckTo" value="${C.to}" max="${today}"></label><button class="btn" id="ckXl">Download Excel</button></div>`
+      + (C.loading ? '<p class="note">Loading…</p>' : !Object.keys(by).length ? '<p class="note">No clockings in these dates.</p>' : Object.values(by).sort((a, b) => (a.name || "").localeCompare(b.name || "")).map(E => { let tot = 0;
+        const R = rows(E).map(([i, o]) => { const hrs = i && o ? (o.at - i.at) / 36e5 : null; if (hrs) tot += hrs; const d = (i || o).date; return `<tr><td>${dmy(d)}</td><td>${DOW[new Date(d + "T12:00").getDay()]}</td><td>${i ? tm(i.at) : "-"}</td><td>${i ? esc((i.locName || "").toUpperCase()) + " IN" : "-"}</td><td>${o ? esc((o.locName || "").toUpperCase()) + " OUT" : "-"}</td><td>${o ? tm(o.at) : "-"}</td><td>${hrs != null ? hmOf(hrs) : "-"}</td></tr>`; }).join("");
+        return `<div class="tbl-wrap" style="margin-bottom:12px"><table><caption style="text-align:left;padding:8px 10px"><b>${esc(E.name)}</b> <span class="note">${esc(E.number || "")} · ${hmOf(tot)} h</span></caption><thead><tr><th>Date</th><th>Day</th><th>Time in</th><th>In terminal</th><th>Out terminal</th><th>Time out</th><th>Hours</th></tr></thead><tbody>${R}</tbody></table></div>`; }).join(""));
+    const rej = C.list.filter(x => x.status === "rejected" || x.status === "declined").sort((a, b) => b.at - a.at);
+    if (rej.length) h += `<h2 class="sheet-h">Rejected and declined <small>${rej.length}</small></h2><div class="tbl-wrap"><table><tbody>${rej.map(x => `<tr><td>${dmy(x.date)} ${tm(x.at)}</td><td>${esc(x.name)}</td><td>${x.dir}</td><td>${esc(x.why || "")}${x.note ? " – " + esc(x.note) : ""}${x.doneBy ? ` <small class="note">(${esc(x.doneBy)})</small>` : ""}</td></tr>`).join("")}</tbody></table></div>`;
+    if (X.isAdmin()) h += adminHtml();
+    main.innerHTML = h;
+    const go = () => { C.from = document.getElementById("ckFrom").value || C.from; C.to = document.getElementById("ckTo").value || C.to; if (C.to < C.from) C.to = C.from; rerender(); };
+    document.getElementById("ckFrom").onchange = go; document.getElementById("ckTo").onchange = go;
+    document.getElementById("ckXl").onclick = () => xl(by, rows);
+    main.querySelectorAll("[data-ok],[data-no]").forEach(b => b.onclick = async () => { const id = b.dataset.ok || b.dataset.no, yes = !!b.dataset.ok;
+      const note = prompt(yes ? "Reason for approving (required):" : "Reason for declining (required):"); if (!note || !note.trim()) { toast("A reason is needed."); return; }
+      try { await fb.updateDoc(fb.doc(fs, "attClock", id), { status: yes ? "approved" : "declined", note: note.trim().slice(0, 200), doneBy: X.email(), doneAt: Date.now() }); toast(yes ? "Approved" : "Declined"); C.key = ""; rerender(); } catch (e) { toast("Not saved: " + (e.message || "try again")); } });
+    if (X.isAdmin()) wireAdmin(main, rerender);
+  }
+  function xl(by, rows) { if (!window.XLSX) { toast("Excel is still loading, try again."); return; }
+    const A = [["Surname and name", "Company number", "Date", "Day", "Time in", "In terminal", "Out terminal", "Time out", "Hours"]];
+    Object.values(by).forEach(E => rows(E).forEach(([i, o]) => { const d = (i || o).date; A.push([E.name, E.number || "", dmy(d), DOW[new Date(d + "T12:00").getDay()], i ? tm(i.at) : "", i ? (i.locName || "").toUpperCase() + " IN" : "", o ? (o.locName || "").toUpperCase() + " OUT" : "", o ? tm(o.at) : "", i && o ? hmOf((o.at - i.at) / 36e5) : ""]); }));
+    const wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet(A); ws["!cols"] = [{ wch: 34 }, { wch: 14 }, { wch: 11 }, { wch: 6 }, { wch: 8 }, { wch: 18 }, { wch: 18 }, { wch: 8 }, { wch: 7 }];
+    XLSX.utils.book_append_sheet(wb, ws, "Clockings"); XLSX.writeFile(wb, `TKR Clocking record ${C.from} to ${C.to}.xlsx`); }
+
+  function adminHtml() { const L = locs(), S = C.staff || [], E = (X.emps() || []).filter(e => e.active !== false).sort((a, b) => a.name.localeCompare(b.name));
+    return `<h2 class="sheet-h">Offices and radius <small>admin</small></h2><p class="note">Stand at the office and tap "Use where I am", or type the coordinates. The radius is how far from that point people may clock, in metres.</p>
+      <div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Office</th><th>Latitude</th><th>Longitude</th><th>Radius (m)</th><th></th></tr></thead><tbody>${L.map(l => `<tr><td><input data-ln="${l.id}" value="${esc(l.name)}" style="width:130px"></td><td><input data-la="${l.id}" inputmode="decimal" value="${l.lat ?? ""}" style="width:110px"></td><td><input data-lg="${l.id}" inputmode="decimal" value="${l.lng ?? ""}" style="width:110px"></td><td><input data-lr="${l.id}" inputmode="numeric" value="${l.radius}" style="width:70px"></td><td><button class="btn sm" data-here="${l.id}">Use where I am</button></td></tr>`).join("")}</tbody></table></div>
+      <div class="bar" style="margin-top:8px"><label class="note">Weak GPS above <input id="ckAcc" inputmode="numeric" value="${maxAcc()}" style="width:60px"> m</label><label class="note">Face match strictness <select id="ckThr">${[["0.45", "Strict"], ["0.5", "Normal"], ["0.55", "Easier (dust, PPE)"]].map(([v, t]) => `<option value="${v}" ${String(thr()) === v ? "selected" : ""}>${t}</option>`).join("")}</select></label><button class="btn gold" id="ckSaveLoc">Save offices</button></div>
+      <h2 class="sheet-h">Employee access <small>${S.length} can clock</small></h2>
+      <form class="form" id="ckAdd"><label>Employee<select id="ckEmp" required><option value="">Choose…</option>${E.map(e => `<option value="${esc(e.id)}">${esc(e.name)}${e.number ? " · " + esc(e.number) : ""}</option>`).join("")}</select></label>
+        <label>Username<input id="ckUser" autocapitalize="none" placeholder="their company number" required></label><label>Password<input id="ckPw" type="text" minlength="6" placeholder="at least 6 characters" required></label>
+        <fieldset style="border:0;padding:0;margin:0"><legend class="note">May clock at</legend>${L.map(l => `<label class="note" style="display:inline-flex;gap:6px;margin-right:12px"><input type="checkbox" data-al="${l.id}" checked> ${esc(l.name)}</label>`).join("")}</fieldset>
+        <label class="note" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="ckConsent"> Signed POPIA consent for the face scan is on file</label>
+        <div style="display:flex;align-items:end"><button class="btn gold" type="submit">Give access</button></div></form><p class="note" id="ckAMsg" role="status">${esc(aMsg)}</p>
+      ${S.length ? `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Employee</th><th style="text-align:left">Username</th><th style="text-align:left">Offices</th><th style="text-align:left">Face</th><th></th></tr></thead><tbody>${S.map(s => `<tr><td><b>${esc(s.name)}</b><br><small class="note">${esc(s.number || "")}</small></td><td>${esc((s.email || "").replace("@mgr.tkroperations.app", ""))}</td><td>${(s.locations || []).map(id => esc((L.find(l => l.id === id) || {}).name || id)).join(", ")}</td><td>${s.enrolled ? `Enrolled ${dmy(isoD(new Date(s.enrolled)))}` : s.consentAt ? '<span style="color:var(--gold)">Not enrolled</span>' : '<span style="color:var(--bad)">No consent</span>'}</td><td style="white-space:nowrap"><button class="btn sm ${s.enrolled ? "" : "gold"}" data-enrol="${esc(s.id)}">${s.enrolled ? "Enrol again" : "Enrol face"}</button> <button class="btn sm" data-rmst="${esc(s.id)}">Remove</button></td></tr>`).join("")}</tbody></table></div>` : '<p class="note">No employees can clock yet.</p>'}
+      <p class="note">Face matching runs on the phone with an open-source scanner, so there is no cost. Only a face template (128 numbers) is kept, never a photo. A phone cannot tell a fake-GPS app apart for certain; weak GPS is flagged and every approval is logged with who approved it and why.</p>`; }
+  function wireAdmin(main, rerender) {
+    main.querySelectorAll("[data-here]").forEach(b => b.onclick = () => { b.textContent = "Finding…"; navigator.geolocation.getCurrentPosition(p => { const id = b.dataset.here; main.querySelector(`[data-la="${id}"]`).value = p.coords.latitude.toFixed(6); main.querySelector(`[data-lg="${id}"]`).value = p.coords.longitude.toFixed(6); b.textContent = `Got it (±${Math.round(p.coords.accuracy)} m)`; }, () => { b.textContent = "Location blocked"; }, { enableHighAccuracy: true, timeout: 25000, maximumAge: 0 }); });
+    document.getElementById("ckSaveLoc").onclick = async () => { const L = locs().map(l => { const la = parseFloat(main.querySelector(`[data-la="${l.id}"]`).value), lg = parseFloat(main.querySelector(`[data-lg="${l.id}"]`).value), r = parseInt(main.querySelector(`[data-lr="${l.id}"]`).value, 10);
+        return { id: l.id, name: main.querySelector(`[data-ln="${l.id}"]`).value.trim() || l.name, lat: Number.isFinite(la) ? la : null, lng: Number.isFinite(lg) ? lg : null, radius: r > 0 ? r : 150 }; });
+      try { await fb.setDoc(fb.doc(fs, "config", "attClockSet"), { locations: L, maxAcc: parseInt(document.getElementById("ckAcc").value, 10) || 50, threshold: parseFloat(document.getElementById("ckThr").value) || 0.5, by: X.email(), at: Date.now() }, { merge: true }); toast("Offices saved"); } catch (e) { toast("Not saved: " + (e.message || "try again")); } };
+    const emp = document.getElementById("ckEmp"); emp.onchange = () => { const e = (X.emps() || []).find(x => x.id === emp.value); if (e && e.number) document.getElementById("ckUser").value = String(e.number).toLowerCase().replace(/[^a-z0-9]/g, ""); };
+    document.getElementById("ckAdd").onsubmit = async ev => { ev.preventDefault(); const msgEl = document.getElementById("ckAMsg"), msg = { set textContent(t) { aMsg = t; const el = document.getElementById("ckAMsg"); if (el) el.textContent = t; } }, e = (X.emps() || []).find(x => x.id === emp.value);
+      const user = document.getElementById("ckUser").value.trim(), pw = document.getElementById("ckPw").value, al = [...main.querySelectorAll("[data-al]")].filter(c => c.checked).map(c => c.dataset.al);
+      if (!e) { msg.textContent = "Choose the employee."; return; } if (pw.length < 6) { msg.textContent = "The password must be at least 6 characters."; return; } if (!al.length) { msg.textContent = "Tick at least one office."; return; }
+      const em = user.includes("@") ? user.toLowerCase() : user.toLowerCase().replace(/[^a-z0-9]/g, "") + "@mgr.tkroperations.app"; msg.textContent = "Giving access…"; let note = "";
+      const tmp = fb.initializeApp(X.firebaseConfig, "staff-" + Date.now());
+      try { await fb.createUserWithEmailAndPassword(fb.getAuth(tmp), em, pw); note = "Their sign-in is made."; }
+      catch (err) { if (err && err.code === "auth/email-already-in-use") note = "That username already had a sign-in, so its old password stays."; else { msg.textContent = "The sign-in couldn't be made: " + (err.message || "try again"); fb.deleteApp(tmp).catch(() => {}); return; } }
+      fb.deleteApp(tmp).catch(() => {});
+      const consent = document.getElementById("ckConsent").checked;
+      try { await fb.setDoc(fb.doc(fs, "attStaff", em), { email: em, empId: e.id, name: e.name, number: e.number || "", sheet: e.sheet || "", locations: al, requireFace: true, active: true, by: X.email(), at: Date.now(), ...(consent ? { consentAt: Date.now(), consentBy: X.email() } : {}) }, { merge: true });
+        msg.textContent = `${e.name} can now sign in with username "${em.replace("@mgr.tkroperations.app", "")}". ${note} Give them the password yourself.`; document.getElementById("ckPw").value = ""; }
+      catch (err) { msg.textContent = "Not saved: " + (err.message || "try again"); } };
+    main.querySelectorAll("[data-rmst]").forEach(b => b.onclick = async () => { if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Tap again to remove"; b.classList.add("gold"); return; }
+      try { await fb.deleteDoc(fb.doc(fs, "attStaff", b.dataset.rmst)); await fb.deleteDoc(fb.doc(fs, "attFaces", b.dataset.rmst)).catch(() => {}); toast("Access and face template removed"); } catch (e) { toast("Not saved: " + (e.message || "try again")); } });
+    main.querySelectorAll("[data-enrol]").forEach(b => b.onclick = async () => { const s = (C.staff || []).find(x => x.id === b.dataset.enrol); if (!s) return;
+      if (!s.consentAt) { if (!confirm(`Is ${s.name}'s signed POPIA consent for the face scan on file?`)) return; await fb.setDoc(fb.doc(fs, "attStaff", s.id), { consentAt: Date.now(), consentBy: X.email() }, { merge: true }); }
+      try { const L = []; for (let i = 0; i < 2; i++) { const r = await scanFace(`Enrol ${s.name} (${i + 1} of 2)`, `Point the camera at ${s.name}'s face. They blink or turn their head.`); L.push(r.desc); }
+        if (eDist(L[0], L[1]) > 0.5) { toast("The two scans don't look like the same face. Try again in better light."); return; }
+        await fb.setDoc(fb.doc(fs, "attFaces", s.id), { desc: avg(L).map(v => +v.toFixed(5)), at: Date.now(), by: X.email() });
+        await fb.setDoc(fb.doc(fs, "attStaff", s.id), { enrolled: Date.now(), enrolledBy: X.email() }, { merge: true }); toast(`${s.name}'s face is enrolled`); }
+      catch (e) { if (e.message !== "cancel") toast(e.message === "timeout" ? "No live face found. Try again in better light." : e.message); } });
+  }
+  return { view, staffView, watchSet };
+}

@@ -1,7 +1,8 @@
 /* TKR Attendance — installable app for TKR Operations (Tharisa Mine).
    Data is shared through Firebase (project tkr-operations-app). Marks made with no signal stay on the device and are sent when the signal is back. */
 import {initializeApp,deleteApp,getAuth,signInWithEmailAndPassword,signOut,onAuthStateChanged,createUserWithEmailAndPassword,sendPasswordResetEmail,
-  initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,setDoc,getDoc,getDocs,onSnapshot,arrayUnion,arrayRemove} from "../lib/firebase.js";
+  initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,setDoc,getDoc,getDocs,onSnapshot,arrayUnion,arrayRemove,addDoc,query,where,updateDoc,deleteDoc} from "../lib/firebase.js";
+import {makeClock} from "./clock.js";
 const toLogin = v => { v = String(v || "").trim(); return v.includes("@") ? v : v.toLowerCase().replace(/[^a-z0-9]/g, "") + "@mgr.tkroperations.app"; };  // managers can sign in with a username
 const firebaseConfig={apiKey:"AIzaSyALzOBLObrONGVD1bS0Tz02aNKhQ40TRoI",authDomain:"tkr-operations-app.firebaseapp.com",projectId:"tkr-operations-app",
   storageBucket:"tkr-operations-app.firebasestorage.app",messagingSenderId:"158080247079",appId:"1:158080247079:web:7cb7786d2b7f9ee172b502"};
@@ -22,6 +23,10 @@ const wQ=q=>({docs:q.docs.map(d=>({id:d.id,exists:true,data:()=>d.data()})),size
 const fdb={doc(path){const r=doc(fs,P(path));return{get:()=>getDoc(r).then(wDoc),set:d=>setDoc(r,d),update:d=>setDoc(r,d,{merge:true}),onSnapshot:(n,e)=>onSnapshot(r,s=>n(wDoc(s)),e)}},
   collection(path){const r=collection(fs,P(path));return{get:()=>getDocs(r).then(wQ),onSnapshot:(n,e)=>onSnapshot(r,s=>n(wQ(s)),e)}}};
 let startApp=()=>{},rerender=()=>{};
+let EMPS=()=>[];
+const CK=makeClock({fs,fb:{doc,setDoc,getDoc,getDocs,collection,onSnapshot,addDoc,query,where,updateDoc,deleteDoc,initializeApp,getAuth,createUserWithEmailAndPassword,deleteApp},
+  email:()=>email,isAdmin:()=>isAdmin(),canWrite:()=>canWrite(),canView:()=>canView(),emps:()=>EMPS(),toast:t=>{const el=document.createElement("div");el.className="toast";el.textContent=t;document.body.appendChild(el);setTimeout(()=>el.remove(),2600)},
+  esc:s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])),firebaseConfig});
 (function(){
 const SHEETS=["Rompad","Support Fleet","Drilling","Shared Services","Interns"];
 const SHEET_ID={"Rompad":"rompad","Support Fleet":"support-fleet","Drilling":"drilling","Shared Services":"shared-services","Interns":"interns"};
@@ -58,6 +63,7 @@ const pct=(p,a)=>p+a?Math.round(1000*p/(p+a))/10:null;
 const fmtPct=v=>v==null?"–":v.toFixed(1)+"%";
 
 const S={flg:{kind:"all",type:"cycle",from:null,to:null,key:""},mm:{},mExists:{},rota:{},gmeta:{},exp:{type:"daily",from:null,to:null,key:""},view:"dash",date:iso(new Date()),sheet:"All",q:"",emps:null,empVer:null,cycles:{},marks:{},markExists:{},db:null,canWrite:true,sortLow:false,unsubs:[]};
+EMPS=()=>S.emps||[];
 try{const sh=localStorage.getItem("tkr-att-sheet");if(sh)S.sheet=sh}catch(e){}
 const $=id=>document.getElementById(id);
 const main=$("main");
@@ -150,10 +156,10 @@ function render(){
   if(S.emps===null){main.innerHTML='<div class="empty"><b>Opening the register</b>Loading employees and this cycle\'s marks.</div>';return}
   if(S.view==="history"||S.view==="forms")S.view="dash";
   if(S.view==="users"&&!isAdmin())S.view="mark";
-  if(!activeEmps().length&&S.view!=="people"&&S.view!=="users"&&S.view!=="groups"){main.innerHTML=isAdmin()?'<div class="empty"><b>No employees yet</b>Load the TKR Attendance data file to bring in your employees, shift rotas and marks.<div class="bar" style="justify-content:center;margin-top:14px"><button class="btn gold" id="emptyLoad">Load data file</button></div><p class="note" id="uMsg" role="status"></p><input type="file" id="dataIn" accept=".json,application/json" hidden></div>':'<div class="empty"><b>No employees yet</b>Ask admin to load the register.</div>';
+  if(!activeEmps().length&&S.view!=="people"&&S.view!=="users"&&S.view!=="groups"&&S.view!=="clock"){main.innerHTML=isAdmin()?'<div class="empty"><b>No employees yet</b>Load the TKR Attendance data file to bring in your employees, shift rotas and marks.<div class="bar" style="justify-content:center;margin-top:14px"><button class="btn gold" id="emptyLoad">Load data file</button></div><p class="note" id="uMsg" role="status"></p><input type="file" id="dataIn" accept=".json,application/json" hidden></div>':'<div class="empty"><b>No employees yet</b>Ask admin to load the register.</div>';
     if(isAdmin()){$("emptyLoad").onclick=()=>$("dataIn").click();$("dataIn").onchange=ev=>{const f=ev.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{try{loadBackup(JSON.parse(rd.result))}catch(e){toast("That file is not a TKR Attendance data file")}};rd.readAsText(f);ev.target.value=""}}
     return}
-  ({dash:viewDash,history:viewHistory,mark:viewMark,daily:viewDaily,cycle:viewCycle,export:viewExport,flags:viewFlags,forms:viewForms,people:viewPeople,groups:viewGroups,users:viewUsers}[S.view]||viewMark)();
+  ({dash:viewDash,history:viewHistory,mark:viewMark,daily:viewDaily,cycle:viewCycle,export:viewExport,flags:viewFlags,forms:viewForms,people:viewPeople,groups:viewGroups,users:viewUsers,clock:()=>CK.view(main,render)}[S.view]||viewMark)();
 }
 
 /* ---------- history of new, removed, returned and moved employees ---------- */
@@ -1141,14 +1147,15 @@ rerender=()=>{S.canWrite=canWrite();render()};
 // ---------- sign-in ----------
 const q=id=>document.getElementById(id);
 function showSignin(on){q("signin").hidden=!on;q("main").hidden=on;q("appBar").hidden=on;q("tabs").hidden=on;q("outBtn").hidden=on}
-let rolesUnsub=null;
-onAuthStateChanged(auth,u=>{if(rolesUnsub){rolesUnsub();rolesUnsub=null}
+let rolesUnsub=null,staffTried=false;
+onAuthStateChanged(auth,u=>{if(rolesUnsub){rolesUnsub();rolesUnsub=null}staffTried=false;
   if(!u||u.isAnonymous||!u.email||u.email.endsWith("@staff.tkroperations.app")){email="";showSignin(true);return}
   email=(u.email||"").toLowerCase();showSignin(false);q("usersTab").hidden=!isAdmin();
   q("main").innerHTML='<div class="empty"><b>Opening the register</b>Checking your access.</div>';
   getDoc(doc(fs,"config","roles")).catch(()=>null).then(r=>{mgrs=r&&r.exists()?(r.data().managers||[]).map(x=>String(x).toLowerCase()):[];
   if(email!==(u.email||"").toLowerCase())return;
-  rolesUnsub=onSnapshot(doc(fs,"config","attendance"),d=>{const v=d.exists()?d.data():{};roles={capturers:(v.capturers||[]).map(x=>x.toLowerCase()),viewers:(v.viewers||[]).map(x=>x.toLowerCase())};
+  rolesUnsub=onSnapshot(doc(fs,"config","attendance"),function rolesCb(d){const v=d.exists()?d.data():{};roles={capturers:(v.capturers||[]).map(x=>x.toLowerCase()),viewers:(v.viewers||[]).map(x=>x.toLowerCase())};
+    if(!canView()&&!staffTried){staffTried=true;getDoc(doc(fs,"attStaff",email)).then(st=>{if(st.exists()&&st.data().active!==false){if(rolesUnsub){rolesUnsub();rolesUnsub=null}q("appBar").hidden=true;q("tabs").hidden=true;CK.staffView(q("main"),{...st.data(),email});}else{staffTried="no";rolesCb(d)}},()=>{staffTried="no";rolesCb(d)});return}
     if(!canView()){q("appBar").hidden=true;q("tabs").hidden=true;const nm=/@mgr\.tkroperations\.app$/.test(email)?email[0].toUpperCase()+email.slice(1,email.indexOf("@")):email.replace(/[<>&]/g,"");q("main").innerHTML='<div class="empty"><b>Sorry '+nm+'</b>You don\'t have access to Attendance with this account. Please ask admin.<div style="display:flex;flex-direction:column;gap:10px;max-width:340px;margin:18px auto 0"><button id="naSwitch" type="button" style="min-height:48px;border-radius:10px;border:1px solid #d4a12a;background:#d4a12a;color:#141006;font-weight:700;font-size:16px">Sign in with a different account</button><button id="naHome" type="button" style="min-height:48px;border-radius:10px;border:1px solid #888;background:transparent;color:inherit;font-weight:600;font-size:16px">Back to the home page</button></div></div>';q("naSwitch").onclick=()=>signOut(auth).then(()=>location.reload());q("naHome").onclick=()=>{location.href="../"};return}
     q("appBar").hidden=false;q("tabs").hidden=false;startApp(fdb);rerender()},
     e=>{q("main").innerHTML='<div class="empty"><b>The register could not load</b>'+String(e&&e.message||"Check your signal and open the app again.").replace(/[<>&]/g,"")+'</div>'})})});
