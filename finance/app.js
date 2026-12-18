@@ -99,7 +99,7 @@ const SP = { configured: () => spConfigured(spCfg), ready: () => spReady(), who:
 function start() {
   unsubs.forEach(f => f()); unsubs = []; pos = []; B.stop(); Q.stop();
   Q.init({ db, roles: { isFin, isBuy, isMgmt, isAdmin, isReqMgr, isAll: () => isAdmin() || X() }, managers: () => cfg.reqManagers || [], user: () => user, email: () => email, myName, suppliers: () => suppliers, costCentres: () => cfg.costCentres || COST_CENTRES, soft, render: () => render(),
-    go, lsSet, startPo, h: { esc, money, fmtD, today, toast, fail, readFile, openFile, loadLib } });
+    go, lsSet, startPo, inOffice: () => inOffice(), h: { esc, money, fmtD, today, toast, fail, readFile, openFile, loadLib, showName } });
   B.init({ db, roles: { isAdmin, isFin, isAppr, isMgmt, isSup, isPay, isClock, supArea }, cfg: () => cfg, pos: () => pos, suppliers: () => suppliers, user: () => user,
     myName, vatRate, COST_CENTRES, soft, render: () => render(), sp: SP, h: { esc, money, fmtD, today, toast, fail, readFile, openFile, loadLib, showName } });
   if (!user.isAnonymous) getDoc(doc(db, "fcSettings", "sharepoint")).then(async s => { spCfg = s.exists() ? s.data() : null; if (spConfigured(spCfg)) { try { await spInit(spCfg); } catch (e) { console.warn(e); } } }).catch(() => {});
@@ -119,6 +119,7 @@ function subPos() {
 
 /* ---------- home: one tile per job, only the jobs this person may do ---------- */
 const TILES = () => [
+  ["buy", "Purchases", "The 8 steps from requisition to invoice", true, '<path d="M6 6h15l-1.5 9h-12z"/><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/>', Q.counts().mine],
   ["req", "Request material", "Ask for what you need – your manager approves it", true, '<path d="M9 2h6v4H9zM6 4h12v18H6z"/><path d="M9 11h6M9 15h6"/>'],
   ["myreq", "My requests", "Follow the requests you made", true, '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'],
   ["qcheck", "Check quotes", "Quotes to check against what was requested", isFin(), '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11l2 2 4-4"/>', Q.counts().toCheck],
@@ -283,6 +284,13 @@ async function dctPdf() {
 let workOpen = false;
 function homeView() {
   const T = TILES().filter(t => t[0] !== "req"), waiting = T.reduce((k, t) => k + (Number(t[5]) || 0), 0);
+  /* for now the office home is only the calendar and purchases (the 8 agreed steps); the other finance parts are hidden until they are needed */
+  const n = Q.counts(), S8 = Q.STEP8;
+  return dctView() + `<section class="card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">Purchases</h2><p class="muted" style="margin:2px 0 0">Requisition to invoice, in the 8 steps agreed on 15/12/2026</p></div>
+    <div class="row" style="gap:8px"><button type="button" class="ghost" data-v="req">+ New requisition</button><button type="button" class="primary" data-v="buy">Open purchases${n.mine ? ` <span class="cnt">${n.mine} for you</span>` : ""}</button></div></div>
+    <ol class="s8 big" style="margin-top:12px">${S8.map((t, i) => `<li class="${n.perStep[i] ? "now" : ""}"><b>${i + 1}</b><span>${esc(t)}</span><em>${n.perStep[i] || ""}</em></li>`).join("")}</ol>
+    <div class="row" style="gap:8px;margin-top:12px">${isFin() || X() ? `<button type="button" class="ghost sm" data-v="suppliers">Suppliers</button>` : ""}${isAdmin() || X() ? `<button type="button" class="ghost sm" data-v="settings">Settings</button>` : ""}</div></section>`;
+  /* eslint-disable no-unreachable */
   return dctView() + `<section class="card work"><button type="button" class="workhead" data-work="1" aria-expanded="${workOpen}"><span><b>All finance work</b><small>Requests, quotes, POs, invoices, payments, bank, VAT, reports, payroll, assets, suppliers and settings – all in one place</small></span>${waiting ? `<span class="cnt">${waiting} waiting</span>` : ""}<span class="chev">${workOpen ? "▲" : "▼"}</span></button>
     ${workOpen ? `<div class="worklist">${T.map(([k, t, d, , ic, n]) => `<button type="button" class="wl" data-v="${k}"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic}</svg></span><span><b>${esc(t)}${n ? ` <span class="cnt">${n}</span>` : ""}</b><small>${esc(d)}</small></span></button>`).join("")}</div>` : ""}</section>
     ${X() ? `<p class="info" style="margin-top:14px">Open for exploring: everyone can see and use every part of Finance without signing in. Muneer or Amogelang closes it under Settings when Finance starts for real.</p>` : ""}`;
@@ -320,7 +328,7 @@ function render() {
   const m = $("main");
   if (!inOffice()) { m.innerHTML = Q.isOpen() ? Q.view("myreq") : Q.view("req") + `<div style="margin-top:22px">${Q.view("myreq")}</div>`; return; }
   if (openPo) { m.innerHTML = poView(openPo); return; }
-  if (["req", "myreq", "reqok", "quotes", "qcheck"].includes(view)) { m.innerHTML = Q.view(view); return; }
+  if (["req", "myreq", "reqok", "quotes", "qcheck", "buy"].includes(view)) { m.innerHTML = Q.view(view); return; }
   if (view === "home") m.innerHTML = homeView();
   else if (view === "raise") m.innerHTML = raiseView();
   else if (view === "mine") m.innerHTML = listView(pos.filter(p => p.uid === user.uid), "My purchase orders", false);
@@ -421,7 +429,7 @@ async function saveFile(poId, kind, file, onPo = true) {
 $("main").addEventListener("click", async e => {
   const rq = e.target.closest("[data-rq]"); if (rq) { Q.click(rq); return; }
   const bk = e.target.closest("[data-b]"); if (bk) { if (!e.target.closest("select,input,a") || bk.tagName === "BUTTON") B.click(bk); return; }
-  const tile = e.target.closest(".tile[data-v], .wl[data-v]"); if (tile) { go(tile.dataset.v); return; }
+  const tile = e.target.closest(".tile[data-v], .wl[data-v], button[data-v]"); if (tile) { go(tile.dataset.v); return; }
   const dc = e.target.closest("[data-dct], [data-dctm], [data-dctpdf], [data-dctopen], [data-dctdl], [data-dctdel], [data-dctset], [data-dctsv], [data-dctsd]") || (e.target.dataset?.dctclose ? e.target : e.target.closest("button[data-dctclose]")); if (dc) { dctClick(dc); return; }
   if (e.target.closest("[data-work]")) { workOpen = !workOpen; render(); return; }
   const b = e.target.closest("button,[data-open]"); if (!b) return;

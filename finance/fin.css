@@ -127,3 +127,13 @@ html.embed .wrap{padding-top:0}
 .avtiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.avtiles div{background:#f4f1ea;border-radius:8px;padding:6px 8px}.avtiles small{display:block;color:#6b6558;font-size:11px}.avtiles b{font-size:18px}.avtiles .bd b{color:#b03a2e}
 .avt{width:100%;border-collapse:collapse;font-size:13px}.avt th,.avt td{border-bottom:1px solid var(--line,#e2dccd);padding:4px 6px;text-align:right}.avt th:first-child,.avt td:first-child{text-align:left}.avt td.bd{color:#b03a2e;font-weight:600}
 .dctt button.dc.av i.gp{position:absolute;right:1px;top:1px;font-style:normal;font-size:8.5px;line-height:1;padding:1px 3px;border-radius:6px;background:#b03a2e;color:#fff}
+/* the 8 purchase steps */
+.s8{list-style:none;margin:12px 0;padding:0;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;counter-reset:none}
+.s8 li{display:flex;gap:8px;align-items:flex-start;border:1px solid var(--line,#e2dccd);border-radius:10px;padding:8px;font-size:12.5px;line-height:1.25;background:var(--card,#fff);position:relative}
+.s8 li b{flex:0 0 22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#e9e4d8;color:#5b5444;font-size:12px}
+.s8 li.done b{background:#1e7d4f;color:#fff}.s8 li.done{opacity:.75}
+.s8 li.now{border-color:#d4a12a;box-shadow:0 0 0 1px #d4a12a inset}.s8 li.now b{background:#d4a12a;color:#141006}
+.s8 li.no b{background:#b03a2e;color:#fff}.s8 li.skip{opacity:.4;text-decoration:line-through}
+.s8 li em{position:absolute;right:6px;top:6px;font-style:normal;font-weight:800;color:#141006;background:#d4a12a;border-radius:9px;padding:0 6px;font-size:11px}
+.s8 li em:empty{display:none}
+@media (max-width:640px){.s8{grid-template-columns:repeat(2,1fr)}}
