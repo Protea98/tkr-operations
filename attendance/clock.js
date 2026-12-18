@@ -27,6 +27,10 @@ function permHelp(what) { const W = what === "camera" ? "Camera" : "Location";
 async function permState(name) { try { const r = await navigator.permissions.query({ name }); return r.state; } catch (e) { return "prompt"; } }
 /* the most accurate position the phone gives within about 20 seconds; falls back to a quicker, rougher fix */
 export const userOf = s => String((s && (s.login || s.email)) || "").replace(/(--r\d+)?@mgr\.tkroperations\.app$/, "");
+const lsGet = k => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+const within = (p, ms) => Promise.race([p, new Promise(res => setTimeout(() => res(null), ms))]);
+export const cacheMe = (email, d) => lsSet("ckMe:" + email, d), cachedMe = email => lsGet("ckMe:" + email);
 function getPos() {
   if (!navigator.geolocation) return Promise.reject({ code: 9 });
   const once = o => new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, o));
@@ -39,7 +43,7 @@ export function makeClock(X) {
   let SET = null, setUnsub = null;
   let aMsg = "";
   const C = { from: null, to: null, list: [], key: "", loading: false, staff: null, staffUnsub: null, flagsUnsub: null, flags: [] };
-  function watchSet(cb) { if (setUnsub) return; setUnsub = fb.onSnapshot(fb.doc(fs, "config", "attClockSet"), d => { SET = d.exists() ? d.data() : {}; cb && cb(); }, () => { SET = {}; cb && cb(); }); }
+  function watchSet(cb) { if (setUnsub) return; if (!SET || !Object.keys(SET).length) SET = lsGet("ckSet") || SET; setUnsub = fb.onSnapshot(fb.doc(fs, "config", "attClockSet"), d => { SET = d.exists() ? d.data() : {}; lsSet("ckSet", SET); cb && cb(); }, () => { SET = lsGet("ckSet") || {}; cb && cb(); }); }
   let draft = null;   // clocking places being edited, before Save
   const locs = () => { const L = (SET && SET.locations) || []; return L.length ? L.map(l => ({ radius: 150, ...l })) : DEF_LOCS.map(d => ({ ...d })); };
   /* coordinates typed or pasted: "-25.677571, 27.224534", a Google Maps link (…@-25.67,27.22… or ?q=-25.67,27.22) or degrees minutes seconds */
@@ -105,7 +109,10 @@ export function makeClock(X) {
   async function staffView(main, me) {
     watchSet(() => paint());
     let busy = false, last = [], lastMsg = "";
-    const loadMine = async () => { try { const s = await fb.getDocs(fb.query(fb.collection(fs, "attClock"), fb.where("email", "==", me.email))); last = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => b.at - a.at); } catch (e) { last = []; } paint(); };
+    const loadMine = async () => { try { const s = await within(fb.getDocs(fb.query(fb.collection(fs, "attClock"), fb.where("email", "==", me.email))), 8000); if (s) last = s.docs.map(d => ({ id: d.id, ...d.data(), pending: !!(d.metadata && d.metadata.hasPendingWrites) })).sort((a, b) => b.at - a.at); } catch (e) {} paint(); };
+    /* keep this person's face template and clocking places on the phone, so clocking works with no signal */
+    const faceKey = "ckFace:" + me.email; within(fb.getDoc(fb.doc(fs, "attFaces", me.email)), 8000).then(F => { if (F && F.exists()) lsSet(faceKey, F.data()); }).catch(() => {});
+    window.addEventListener("online", () => { if (!busy) loadMine(); });
     function paint() { if (busy) return;
       const today = isoD(new Date()), T = last.filter(x => x.date === today), lastOk = last.find(x => x.status !== "rejected"), nextDir = lastOk && lastOk.dir === "IN" && lastOk.date >= isoD(new Date(Date.now() - 864e5)) ? "OUT" : "IN";
       const L = locs().filter(l => (me.locations || []).includes(l.id));
@@ -113,8 +120,8 @@ export function makeClock(X) {
         <p class="note">${new Date().toLocaleDateString("en-ZA", { weekday: "long", day: "numeric", month: "long" })} · you clock at ${L.map(l => esc(l.name)).join(" or ") || "no office yet – ask admin"}</p>
         <div class="clk-btns"><button class="btn ${nextDir === "IN" ? "gold" : ""} clk-big" data-ck="IN">Clock in</button><button class="btn ${nextDir === "OUT" ? "gold" : ""} clk-big" data-ck="OUT">Clock out</button></div>
         <div id="ckPerm"></div>
-        <p class="clk-msg" id="ckMsg" role="status">${esc(lastMsg)}</p>
-        <h2 class="sheet-h">Today</h2>${T.length ? `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Time</th><th style="text-align:left">Clocking</th><th style="text-align:left">Result</th></tr></thead><tbody>${T.map(x => `<tr><td>${tm(x.at)}</td><td>${esc(x.locName || "")} ${x.dir}</td><td>${stTag(x)}${x.status === "rejected" && x.why ? `<br><small style="color:var(--bad)">${esc(x.why)}</small>` : ""}</td></tr>`).join("")}</tbody></table></div>` : '<p class="note">No clockings yet today.</p>'}
+        ${navigator.onLine ? "" : '<p class="note" style="color:var(--gold);font-weight:700">No signal – you can still clock. It is saved on this phone and sends by itself when there is signal.</p>'}<p class="clk-msg" id="ckMsg" role="status">${esc(lastMsg)}</p>
+        <h2 class="sheet-h">Today</h2>${T.length ? `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Time</th><th style="text-align:left">Clocking</th><th style="text-align:left">Result</th></tr></thead><tbody>${T.map(x => `<tr><td>${tm(x.at)}</td><td>${esc(x.locName || "")} ${x.dir}</td><td>${stTag(x)}${x.pending ? ' <small style="color:var(--gold)">· waiting for signal to send</small>' : ""}${x.status === "rejected" && x.why ? `<br><small style="color:var(--bad)">${esc(x.why)}</small>` : ""}</td></tr>`).join("")}</tbody></table></div>` : '<p class="note">No clockings yet today.</p>'}
         ${me.requireFace !== false && !me.enrolled ? '<p class="note" style="color:var(--bad)">Your face is not enrolled yet. Your clockings will go to your manager for approval until HR enrols your face.</p>' : ""}</div>`;
       main.querySelectorAll("[data-ck]").forEach(b => b.onclick = () => clockNow(b.dataset.ck)); paintMsg(); perms(); }
     /* before the first clocking: ask for location and camera with one tap, and show where to switch them on if they were refused */
@@ -136,8 +143,11 @@ export function makeClock(X) {
     async function clockNow(dir) { if (busy) return; busy = true; const msg = t => { lastMsg = t; const el = document.getElementById("ckMsg"); if (el) el.textContent = t; paintMsg(); };
       main.querySelectorAll("[data-ck]").forEach(b => b.disabled = true); msg("Checking where you are…");
       const L = locs().filter(l => (me.locations || []).includes(l.id) && l.lat != null && l.lng != null);
-      const rec = { email: me.email, empId: me.empId || "", name: me.name || "", number: me.number || "", dir, at: Date.now(), date: isoD(new Date()), ua: navigator.userAgent.slice(0, 120) };
-      const save = async r => { try { await fb.addDoc(fb.collection(fs, "attClock"), r); } catch (e) { toast("Not saved: " + (e.message || "try again")); } };
+      const rec = { email: me.email, empId: me.empId || "", name: me.name || "", number: me.number || "", dir, at: Date.now(), date: isoD(new Date()), ua: navigator.userAgent.slice(0, 120), offline: !navigator.onLine };
+      /* saved to the phone first (Firestore keeps it and sends it when there is signal); with no signal we don't wait for the server */
+      const save = async r => { const ref = fb.doc(fb.collection(fs, "attClock")), p = fb.setDoc(ref, r); p.catch(e => toast("Not saved: " + (e.message || "try again")));
+        last = [{ id: ref.id, ...r, pending: true }, ...last.filter(x => x.id !== ref.id)]; await within(p, navigator.onLine ? 6000 : 300).catch(() => {}); };
+      const offNote = () => navigator.onLine ? "" : " No signal: saved on this phone, it sends by itself when there is signal.";
       try {
         if (!L.length) { msg("Your office location is not set up yet. Ask admin."); return; }
         let pos; try { pos = await getPos(); } catch (e) { msg(posError(e)); return; }
@@ -151,7 +161,8 @@ export function makeClock(X) {
           msg(`NOT CLOCKED – the phone can't tell exactly where you are (±${acc} m). Switch on high-accuracy location, step outside and try again.`); return; }
         const flags = [];
         if (me.requireFace === false) { rec.face = "not required"; }
-        else { const F = await fb.getDoc(fb.doc(fs, "attFaces", me.email)).catch(() => null);
+        else { const F0 = await within(fb.getDoc(fb.doc(fs, "attFaces", me.email)), navigator.onLine ? 8000 : 1500).catch(() => null), FC = F0 && F0.exists() ? F0.data() : lsGet(faceKey);
+          if (FC && F0 && F0.exists()) lsSet(faceKey, FC); const F = FC ? { exists: () => true, data: () => FC } : null;
           if (!F || !F.exists()) { flags.push("Face not enrolled"); rec.face = "not enrolled"; }
           else { const FD = F.data(), T = [FD.desc, ...(FD.more || []).map(m => m.desc)].filter(Boolean); let best = 9, tries = 0, live = "";
             while (tries < 3) { tries++; msg(`Face scan ${tries} of 3…`);
@@ -165,12 +176,13 @@ export function makeClock(X) {
               msg(`NOT CLOCKED – WRONG FACE. This face is not ${me.name || "the face enrolled for this login"}.`); toast("Wrong face – not clocked"); return; }
             rec.face = "matched"; } }
         if (flags.length) { const why = prompt(`Your clocking needs your manager's approval (${flags.join(", ")}). Give a reason, e.g. dust, PPE, poor light:`) || "";
-          await save({ ...rec, status: "flagged", why: flags.join(", "), reason: why.slice(0, 200) }); msg(`Saved for approval: ${flags.join(", ")}. Your manager will approve or reject it.`); }
-        else { await save({ ...rec, status: "accepted", why: "" }); msg(`Clocked ${dir === "IN" ? "in" : "out"} at ${tm(rec.at)} · ${rec.locName}, ${rec.dist} m away.`); toast(`Clocked ${dir === "IN" ? "in" : "out"} ${tm(rec.at)}`); }
-      } finally { busy = false; await loadMine(); } }
+          await save({ ...rec, status: "flagged", why: flags.join(", "), reason: why.slice(0, 200) }); msg(`Saved for approval: ${flags.join(", ")}. Your manager will approve or reject it.` + offNote()); }
+        else { await save({ ...rec, status: "accepted", why: "" }); msg(`Clocked ${dir === "IN" ? "in" : "out"} at ${tm(rec.at)} · ${rec.locName}, ${rec.dist} m away.` + offNote()); toast(`Clocked ${dir === "IN" ? "in" : "out"} ${tm(rec.at)}`); }
+      } finally { busy = false; paint(); loadMine(); } }
     paint(); loadMine();
   }
-  const stTag = x => x.status === "accepted" ? '<b style="color:var(--ok,#4caf50)">Accepted</b>' : x.status === "flagged" ? '<b style="color:var(--gold)">Waiting for approval</b>' : x.status === "approved" ? '<b style="color:var(--ok,#4caf50)">Approved</b>' : `<b style="color:var(--bad)">${x.status === "declined" ? "Declined" : "Rejected"}</b>`;
+  const stTag = x => (x.offline ? '<small style="color:var(--gold)">Clocked offline · </small>' : "") + stTag0(x);
+  const stTag0 = x => x.status === "accepted" ? '<b style="color:var(--ok,#4caf50)">Accepted</b>' : x.status === "flagged" ? '<b style="color:var(--gold)">Waiting for approval</b>' : x.status === "approved" ? '<b style="color:var(--ok,#4caf50)">Approved</b>' : `<b style="color:var(--bad)">${x.status === "declined" ? "Declined" : "Rejected"}</b>`;
 
   /* ---------- the managers' page: approvals, the clocking record, and (admin) offices and employee access ---------- */
   function view(main, rerender) {
