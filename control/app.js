@@ -2391,6 +2391,8 @@ const canOpen = r => /^image\/(jpeg|png|webp|gif)$|pdf/.test(r.mime || "") || /\
 const sizeTxt = b => !b ? "" : b < 1048576 ? Math.max(1, Math.round(b / 1024)) + " KB" : (b / 1048576).toFixed(1).replace(".", ",") + " MB";
 /* the Documents tab: every uploaded file, per machine, to look up and download */
 let fMach = "", fType = "", fFind = "", fDay = "";
+/* Download as one PDF: one or more machines (none ticked = all machines); the dates and kind are kept while machines are ticked */
+let rpSel = null, rpOpen = false, rpKeep = null;
 function fileList(noType) { const q = fFind.toLowerCase();
   return R("doc").filter(x => x.date?.startsWith(month) && (!fDay || x.date === fDay) && (noType || !fType || x.type === fType) && (!fMach || (fMach === "-" ? !x.machine : x.machine === fMach)) && (!q || `${x.name} ${x.machine} ${x.type} ${x.by}`.toLowerCase().includes(q)))
     .sort((a, b) => b.date.localeCompare(a.date) || (b.shift || "").localeCompare(a.shift || "") || (b.editedAt || 0) - (a.editedAt || 0)); }
@@ -2441,16 +2443,17 @@ const libSum = A => LIB_T.map(t => [t, A.filter(x => libT(x) === t).length]).fil
 /* one PDF of any documents between two dates: choose the kind (or all) and the machine (or all). Checklists carry what was captured from them */
 async function rangePdf(from, to, kind, mc) {
   if (!from || !to || to < from) { toast("Choose the From and To dates."); return; }
-  const inM = x => !mc || (mc === "-" ? !x.machine : x.machine === mc), ord = x => x.date + (x.shift === "Night" ? "2" : "1") + (x.machine || "") + (x.at || x.editedAt || 0);
+  const sel = (Array.isArray(mc) ? mc : mc ? [mc] : []).filter(Boolean), mTxt = sel.map(m => m === "-" ? "General" : m);
+  const inM = x => !sel.length || sel.some(m => m === "-" ? !x.machine : x.machine === m), ord = x => x.date + (x.shift === "Night" ? "2" : "1") + (x.machine || "") + (x.at || x.editedAt || 0);
   const L = R("doc").filter(x => x.date >= from && x.date <= to && inM(x) && (!kind || libT(x) === kind)).sort((a, b) => ord(a).localeCompare(ord(b)));
   const preOfDoc = new Map(R("pre").filter(p => p.doc).map(p => [p.doc, p]));
   const lone = kind && kind !== "Checklist" ? [] : R("pre").filter(p => !p.doc && p.date >= from && p.date <= to && inM(p));   // checklists captured without a photo
   const what = kind ? kind.toLowerCase() + "s" : "documents", per = `${fmt(from)}${to !== from ? " to " + fmt(to) : ""}`;
-  if (!L.length && !lone.length) { toast(`No ${what}${mc ? " for " + (mc === "-" ? "general" : mc) : ""} from ${per}.`); return; }
+  if (!L.length && !lone.length) { toast(`No ${what}${sel.length ? " for " + mTxt.join(", ") : ""} from ${per}.`); return; }
   toast("Making the PDF…");
   await new Promise((res, rej) => { if (window.PDFLib) return res(); const sc = document.createElement("script"); sc.src = "../lib/pdf-lib.min.js"; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
   const { PDFDocument, StandardFonts, rgb } = window.PDFLib, pdf = await PDFDocument.create(), hv = await pdf.embedFont(StandardFonts.Helvetica), hb = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const ttl = `${kind ? kind + "s" : "Documents"}${mc ? " · " + (mc === "-" ? "General" : mc) : ""} – ${per}`; pdf.setTitle("TKR " + ttl); pdf.setAuthor("TKR Operations");
+  const ttl = `${kind ? kind + "s" : "Documents"}${sel.length ? " · " + mTxt.join(", ") : ""} – ${per}`; pdf.setTitle("TKR " + ttl); pdf.setAuthor("TKR Operations");
   let logo = null; try { logo = await pdf.embedPng(await (await fetch("../icons/logo-96.png")).arrayBuffer()); } catch {}
   const A4 = [595.28, 841.89], GOLD = rgb(0.83, 0.63, 0.16), INK = rgb(0.07, 0.07, 0.07), GREY = rgb(0.4, 0.4, 0.4), RED = rgb(0.6, 0.15, 0.13);
   const ascii = t => String(t || "").replace(/[–—]/g, "-").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/·/g, "-").replace(/[^\x20-\x7E]/g, "");
@@ -2484,13 +2487,17 @@ async function rangePdf(from, to, kind, mc) {
     const H = top - 30, k = Math.min(W / img.width, H / img.height); pg.drawImage(img, { x: left + (W - img.width * k) / 2, y: 30 + (H - img.height * k) / 2, width: img.width * k, height: img.height * k }); }
   for (const p of lone) { pg = pdf.addPage(A4); pg.drawText(cut(`${idx.size + lone.indexOf(p) + 1}. ${fmt(p.date)} ${p.shift} - ${p.machine} - Pre-use checklist (no photo)`, hb, 10, A4[0] - 60), { x: 30, y: A4[1] - 26, size: 10, font: hb, color: INK }); pg.drawRectangle({ x: 30, y: A4[1] - 34, width: A4[0] - 60, height: 1.5, color: GOLD }); info(p, 30, A4[1] - 50, A4[0] - 60); }
   const blob = new Blob([await pdf.save()], { type: "application/pdf" }), { deliver } = await import("../lib/deliver.js");
-  deliver(blob, `TKR_${(kind || "Documents").replace(/\s+/g, "_")}${kind ? "s" : ""}${mc ? "_" + (mc === "-" ? "General" : mc) : ""}_${from}${to !== from ? "_to_" + to : ""}.pdf`); toast(`PDF ready: ${data.length + lone.length} ${what}.`); }
-const pdfBar = (mc = "", kind = "") => { const M = fleet().flatMap(([, L]) => L), f0 = fDay || month + "-01", t0 = fDay || (month === today().slice(0, 7) ? today() : monthEnd(month));
+  deliver(blob, `TKR_${(kind || "Documents").replace(/\s+/g, "_")}${kind ? "s" : ""}${sel.length ? "_" + (sel.length <= 3 ? mTxt.join("_") : sel.length + "_machines") : ""}_${from}${to !== from ? "_to_" + to : ""}.pdf`); toast(`PDF ready: ${data.length + lone.length} ${what}.`); }
+const pdfBar = (mc = "", kind = "") => { const S = rpSel || (mc ? [mc] : []), K = rpKeep || {}, f0 = K.from || fDay || month + "-01", t0 = K.to || fDay || (month === today().slice(0, 7) ? today() : monthEnd(month)); kind = K.kind != null ? K.kind : kind;
   return `<section class="card lib-pdf"><div class="fstep">Download as one PDF</div><div class="row" style="gap:8px;flex-wrap:wrap;align-items:end">
     <label>From <input type="date" id="rpFrom" value="${f0}" max="${today()}"></label><label>To <input type="date" id="rpTo" value="${t0}" max="${today()}"></label>
     <label>Document <select id="rpKind"><option value="">All documents</option>${LIB_T.map(t => `<option ${t === kind ? "selected" : ""}>${t}</option>`).join("")}</select></label>
-    <label>Machine <select id="rpM"><option value="">All machines</option>${M.map(m => `<option ${m === mc ? "selected" : ""}>${esc(m)}</option>`).join("")}<option value="-">General</option></select></label>
+    <div class="mpick"><label for="rpMbtn" style="margin:0">Machines</label><button type="button" id="rpMbtn" class="mpbtn" data-rpmt="1" aria-expanded="${rpOpen}">${esc(rpLabel(S))} <span aria-hidden="true">▾</span></button>
+      ${rpOpen ? `<div class="mppanel" role="group" aria-label="Machines in the PDF"><div class="row" style="gap:6px;justify-content:space-between;margin-bottom:8px"><button type="button" class="sm ${S.length ? "ghost" : "primary"}" data-rpmall="1">All machines</button><button type="button" class="sm primary" data-rpmt="1">Done</button></div>
+        ${fleet().map(([g, L]) => `<div class="mpg"><small>${esc(g)}</small><div class="mpc">${L.map(m => `<button type="button" class="mpo${S.includes(m) ? " on" : ""}" data-rpm="${esc(m)}" aria-pressed="${S.includes(m)}">${S.includes(m) ? "✓ " : ""}${esc(m)}</button>`).join("")}</div></div>`).join("")}
+        <div class="mpg"><div class="mpc"><button type="button" class="mpo${S.includes("-") ? " on" : ""}" data-rpm="-" aria-pressed="${S.includes("-")}">${S.includes("-") ? "✓ " : ""}General</button></div></div></div>` : ""}</div>
     <button class="primary" data-rpdf="1">Download PDF</button></div></section>`; };
+const rpLabel = S => !S.length ? "All machines" : S.length <= 3 ? S.map(m => m === "-" ? "General" : m).join(", ") : `${S.length} machines`;
 function filesView0() {
   /* a library: month → day folders → machine folders → the documents, grouped by kind */
   const mon = R("doc").filter(x => x.date?.startsWith(month)); if (fDay && !fDay.startsWith(month)) { fDay = ""; fMach = ""; } fType = "";
@@ -2598,7 +2605,11 @@ async function clickH(ev) {
   const vb = ev.target.closest("[data-view],[data-unview]");
   if (ev.target.closest("[data-wbopen]")) { wbOpen = true; render(); return; }
   if (vb) { viewer = !!vb.dataset.view; if (!viewer) { pinFor = null; adminStep = ""; } render(); if (viewer) syncNow(false).then(() => { if (viewer && !me) render(); }); return; }
-  if (!me) { if (viewer) { if (sheetClick(ev, app)) return; const b = ev.target.closest("[data-sh],[data-wbm],[data-tab],[data-ddl],[data-dview],[data-dzip],[data-fzip],[data-mnav],[data-fsub],[data-docsh],[data-fpick],[data-fm],[data-fday],[data-ft],[data-lib],[data-rpdf],[data-dd],[data-ddm],[data-picdd],[data-mntpdf],[data-dmerge],[data-docsave],[data-nowpart],[data-rateym]"); if (!b) return; } }   // viewing only: nothing can be changed
+  if (!me) { if (viewer) { if (sheetClick(ev, app)) return; const b = ev.target.closest("[data-sh],[data-wbm],[data-tab],[data-ddl],[data-dview],[data-dzip],[data-fzip],[data-mnav],[data-fsub],[data-docsh],[data-fpick],[data-fm],[data-fday],[data-ft],[data-lib],[data-rpdf],[data-dd],[data-ddm],[data-picdd],[data-mntpdf],[data-dmerge],[data-docsave],[data-nowpart],[data-rateym],[data-rpm],[data-rpmt],[data-rpmall]"); if (!b) return; } }   // viewing only: nothing can be changed
+  const rpm = ev.target.closest("[data-rpm],[data-rpmt],[data-rpmall]");
+  if (rpm) { rpKeep = { from: $("rpFrom")?.value, to: $("rpTo")?.value, kind: $("rpKind")?.value ?? null }; const cur = rpSel || (fMach && fMach !== "-" ? [fMach] : []);
+    if (rpm.dataset.rpmt) rpOpen = !rpOpen; else if (rpm.dataset.rpmall) rpSel = []; else { const m = rpm.dataset.rpm; rpSel = cur.includes(m) ? cur.filter(x => x !== m) : [...cur, m]; }
+    lastHtml = ""; render(); return; }
   const hb = ev.target.closest("[data-hcell]"); if (hb) { if (!me) return; cellMenu(hb); return; }
   if (sheetClick(ev, app)) return;
   const ne = ev.target.closest("[data-newev]"); if (ne) { openEv(evForm({}, ne.dataset.newev), "Log breakdown"); return; }
@@ -2657,12 +2668,12 @@ async function clickH(ev) {
   if (b.dataset.picdd) { const [pd, ps] = b.dataset.picdd.split("|"); picDay = pd; picSh = ps; await showPicture(shiftMessage(pd, ps || "Day")); return; }
   if (b.dataset.dd) { if (sheetDirty && !confirm("This sheet has changes that are not saved. Leave without saving?")) return; sheetDirty = false; dashDay = b.dataset.dd === "live" ? "" : b.dataset.dd; dashM = ""; tab = "now"; sheetSel = date = dashDay || today(); render(); window.scrollTo(0, 0); return; }
   if (b.dataset.ddm) { const m = shiftMonth(dashM || (dashDay || today()).slice(0, 7), +b.dataset.ddm); if (m <= today().slice(0, 7)) { dashM = m; render(); } return; }
-  if (b.dataset.fday !== undefined) { fDay = b.dataset.fday; fMach = ""; fFind = ""; render(); window.scrollTo(0, 0); return; }
-  if (b.dataset.lib) { if (b.dataset.lib === "up") { if (fFind) fFind = ""; else if (fMach) fMach = ""; else fDay = ""; } else { if (b.dataset.lib === "month") fDay = ""; fMach = ""; fFind = ""; } render(); scrollTo(0, 0); return; }
+  if (b.dataset.fday !== undefined) { rpKeep = null; fDay = b.dataset.fday; fMach = ""; fFind = ""; render(); window.scrollTo(0, 0); return; }
+  if (b.dataset.lib) { rpKeep = null; if (b.dataset.lib === "up") { if (fFind) fFind = ""; else if (fMach) fMach = ""; else fDay = ""; } else { if (b.dataset.lib === "month") fDay = ""; fMach = ""; fFind = ""; } render(); scrollTo(0, 0); return; }
   if (b.dataset.ft !== undefined) { fType = b.dataset.ft && fType !== b.dataset.ft ? b.dataset.ft : ""; render(); return; }
   if (b.dataset.fzip) { b.disabled = true; try { await downloadList(fileList(), `New Control documents ${monthName(month)}${fMach ? " " + (fMach === "-" ? "General" : fMach) : ""}${fDay ? " " + fmt(fDay).replace(/\//g, "-") : ""}${fType ? " " + fType : ""}`); } catch (e) { console.warn(e); toast("The download couldn't be made."); } b.disabled = false; return; }
   if (b.dataset.dzip) { b.disabled = true; try { await downloadAll(b.dataset.dzip); } catch (e) { console.warn(e); toast("The download couldn't be made."); } b.disabled = false; return; }
-  if (b.dataset.rpdf) { b.disabled = true; try { await rangePdf($("rpFrom").value, $("rpTo").value, $("rpKind").value, $("rpM").value); } catch (e) { console.warn(e); toast("The PDF couldn't be made."); } b.disabled = false; return; }
+  if (b.dataset.rpdf) { b.disabled = true; try { await rangePdf($("rpFrom").value, $("rpTo").value, $("rpKind").value, rpSel || (fMach && fMach !== "-" ? [fMach] : [])); } catch (e) { console.warn(e); toast("The PDF couldn't be made."); } b.disabled = false; return; }
   if (b.dataset.chkdel) { if (!me?.admin) return; const L = b.dataset.chkdel === "all" ? chkEmpty().map(c => c.k + "|" + c.id) : [b.dataset.chkdel];
     if (!confirm(`Delete ${L.length} checklist${L.length === 1 ? "" : "s"} with no deviations and no comments? Their photos go too.`)) return; await chkDelete(L); return; }
   if (b.dataset.ddel) { const r = recs.find(x => x.id === b.dataset.ddel); if (!r) return; const pr = R("pre").find(p => p.doc === r.id);
@@ -2701,7 +2712,7 @@ async function clickH(ev) {
   if (b.dataset.tab) { if (b.dataset.tab === "files") { fDay = ""; fMach = ""; fFind = ""; } if (b.dataset.tab === "now" && tab === "now") dashDay = ""; tab = b.dataset.tab; closeSheet(app); render(); scrollTo(0, 0); return; }
   if (b.dataset.dnav) { date = addDays(date, +b.dataset.dnav); render(); return; }
   if (b.hasAttribute("data-today")) { date = today(); render(); return; }
-  if (b.dataset.mnav) { month = shiftMonth(month, +b.dataset.mnav); render(); return; }
+  if (b.dataset.mnav) { rpKeep = null; month = shiftMonth(month, +b.dataset.mnav); render(); return; }
   if (b.dataset.sh) { if (sheetDirty && !confirm("This sheet has changes that are not saved. Leave without saving?")) return; sheetDirty = false; sheetSel = b.dataset.sh; if (sheetSel !== "month") { date = sheetSel; if (tab === "now") dashDay = sheetSel === today() ? "" : sheetSel; } render(); document.querySelector(".xltabs")?.scrollIntoView({ block: "start" }); return; }
   if (b.dataset.wbm) { if (sheetDirty && !confirm("This sheet has changes that are not saved. Leave without saving?")) return; sheetDirty = false; const m = shiftMonth((sheetSel === "month" ? date : sheetSel).slice(0, 7), +b.dataset.wbm), last = monthEnd(m) < today() ? monthEnd(m) : today(); date = last; sheetSel = sheetSel === "month" ? "month" : last; render(); return; }
   if (b.dataset.mgr) { showMessage(shiftMessage($("fDay").dataset.date, b.dataset.mgr, true)); return; }
