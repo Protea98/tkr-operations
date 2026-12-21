@@ -35,7 +35,8 @@ export const myTurn = r => { const R = C.roles, k = stepOf(r);
   if (k === 7) return R.isFin() || R.isAll();
   if (k === 2 || k === 5 || k === 6 || k === 8) return R.isBuy() || R.isFin() || R.isAll();
   return false; };
-export const counts = () => ({ toApprove: waiting().length, toQuote: reqs.filter(r => QUOTING.includes(st(r))).length, toCheck: 0, mine: reqs.filter(myTurn).length,
+export const counts = () => ({ eddie: reqs.filter(r => st(r) === S.mgr).length + C.pos().filter(p => p.reqNo && p.status === "Raised").length, kamo: reqs.filter(r => st(r) === S.quote).length,
+  pat: C.pos().filter(p => p.reqNo && p.status === "Approved").length, toApprove: waiting().length, toQuote: reqs.filter(r => QUOTING.includes(st(r))).length, toCheck: 0, mine: reqs.filter(myTurn).length,
   perStep: STEP8.map((_, i) => reqs.filter(r => stepOf(r) === i + 1).length) });
 
 const E = s => C.h.esc(s), D = s => C.h.fmtD(s);
@@ -46,6 +47,9 @@ export function view(v) {
   if (open) { const r = reqs.find(x => x.id === open); if (r) return detail(r); open = ""; }
   if (v === "req") return form();
   if (v === "buy") return board();
+  if (v === "eddie") return eddie();
+  if (v === "kamo") return kamo();
+  if (v === "pat") return pat();
   if (v === "myreq") return table(reqs.filter(r => r.uid === C.user().uid), "My requests", "Requests you made on this phone or computer, and where each one is");
   if (v === "reqok") return table(waiting(), "Requests to approve", "Requests from the people who report to you. Approve or decline each one; approved requests go for quotations");
   if (v === "quotes") return table(reqs.filter(r => QUOTING.includes(r.status)), "Get quotations", "Approved requests: get the quotes and send the chosen one to finance. Once finance approves the quote, raise the PO");
@@ -65,6 +69,44 @@ function board() {
     <span><b>${E(r.no)}</b> <span class="st">${k === 0 ? "Declined" : k === 9 ? "Done" : `Step ${k} of 8 · ${E(STEP8[k - 1])}`}</span></span><span class="amt">${myTurn(r) ? "<b>Your turn</b>" : ""}</span>
     <span class="meta">${E(r.name)} · ${E(r.cc)} · ${E(r.lines.map(l => l.desc).join(", ").slice(0, 80))}</span><span class="meta">${D(r.date)}${r.poNo ? " · " + E(r.poNo) : ""}</span></button>`; }).join("")}</div>` : `<div class="empty"><b>Nothing here</b></div>`}</section>`;
 }
+/* ---------- Eddie, Kamo and Pat (open to everyone for testing; sign-in rules come later) ---------- */
+let eTab = "req";
+const items = r => `<div class="tbl"><table><thead><tr><th>Item</th><th class="num">Qty</th><th>Machine</th></tr></thead><tbody>${r.lines.map(l => `<tr><td>${E(l.desc)}</td><td class="num">${l.qty}</td><td>${E(l.fleet || "")}</td></tr>`).join("")}</tbody></table></div>`;
+const docsOf = r => (r.docs || []).length ? `<div class="files">${r.docs.map((f, i) => `<div class="file"><span>${E(f.name)}</span><button class="sm" data-rq="dfile" data-id="${r.id}" data-i="${i}">Open</button></div>`).join("")}</div>` : "";
+const head2 = (t, sub) => `<h2 style="margin:0">${t}</h2><p class="muted" style="margin:4px 0 12px">${sub}</p>`;
+const poCard = (p, btns) => `<section class="card" style="margin-bottom:12px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><div><b>${E(p.no)}</b> <span class="st">${E(p.status)}</span></div><b>${C.h.money(p.total)}</b></div>
+  <p class="muted" style="margin:6px 0">${E(p.supplier)} · ${E(p.costCentre)}${p.machine ? " · " + E(p.machine) : ""} · ${D(p.date)}<br>From ${E(p.reqNo)}${(reqs.find(x => x.id === p.reqNo) || {}).okBy ? ", approved by " + E(reqs.find(x => x.id === p.reqNo).okBy) : ""} · Quote uploaded by ${E(p.raisedBy)}${p.approvedBy ? ` · PO approved by ${E(p.approvedBy)}, ${D(p.approvedDate)}` : ""}${p.status === "Rejected" ? ` · Rejected by ${E(p.rejectedBy)}: ${E(p.rejectNote)}` : ""}</p>
+  <div class="tbl"><table><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Unit price excl. VAT</th></tr></thead><tbody>${p.lines.map(l => `<tr><td>${E(l.desc)}</td><td class="num">${l.qty}</td><td class="num">${C.h.money(l.price)}</td></tr>`).join("")}</tbody></table></div>
+  <div class="row" style="justify-content:flex-end;gap:8px;margin-top:10px;flex-wrap:wrap"><button data-rq="popdf" data-no="${E(p.no)}">Download PO</button>${btns}</div></section>`;
+function eddie() {
+  const tabsH = `<div class="row" style="gap:6px;margin-bottom:12px">${[["req", "Requisitions", reqs.filter(r => st(r) === S.mgr).length], ["po", "Purchase orders", C.pos().filter(p => p.reqNo && p.status === "Raised").length]].map(([k, t, n]) => `<button class="${eTab === k ? "primary" : "ghost"}" data-rq="etab" data-t="${k}">${t}${n ? ` <span class="cnt">${n}</span>` : ""}</button>`).join("")}</div>`;
+  if (eTab === "po") { const L = C.pos().filter(p => p.reqNo);
+    return head2("Eddie – purchase orders", "POs made from Kamo's quotes. Approve or reject each one; approved POs go to Pat") + tabsH + (L.length ? L.map(p => poCard(p, p.status === "Raised" ? `<input id="pn-${E(p.no)}" placeholder="Comment (needed to reject)" maxlength="200" style="min-width:200px"><button class="danger" data-rq="pono" data-no="${E(p.no)}">Reject</button><button class="primary" data-rq="pook" data-no="${E(p.no)}">Approve PO</button>` : "")).join("") : `<div class="empty card"><b>No purchase orders yet</b></div>`); }
+  const W = reqs.filter(r => st(r) === S.mgr), O = reqs.filter(r => st(r) !== S.mgr);
+  return head2("Eddie – requisitions", "Every requisition. Approve it and it goes to Kamo for the quote; reject it and the person who asked sees why") + tabsH +
+    (W.length ? W.map(r => `<section class="card" style="margin-bottom:12px"><div class="row" style="justify-content:space-between"><b>${E(r.no)}</b><span class="muted">${D(r.date)}</span></div>
+      <p class="muted" style="margin:6px 0">${E(r.name)}${r.coy ? ` (Coy ${E(r.coy)})` : ""} · ${E(r.cc)}${r.need ? " · needed by " + D(r.need) : ""}${r.supplier ? " · preferred supplier " + E(r.supplier) : ""}</p>${items(r)}${docsOf(r)}
+      <div class="row" style="justify-content:flex-end;gap:8px;margin-top:10px;flex-wrap:wrap"><input id="rn-${r.id}" placeholder="Comment (needed to reject)" maxlength="200" style="min-width:200px"><button class="danger" data-rq="eno" data-id="${r.id}">Reject</button><button class="primary" data-rq="eok" data-id="${r.id}">Approve</button></div></section>`).join("") : `<div class="empty card"><b>No requisitions waiting</b></div>`) +
+    (O.length ? `<h3 style="margin-top:18px">Already done</h3><div class="polist">${O.map(r => `<button type="button" class="po ${st(r) === "Declined" ? "s-Rejected" : "s-Approved"}" data-rq="open" data-id="${r.id}"><span><b>${E(r.no)}</b> <span class="st">${E(st(r) === "Declined" ? "Rejected" : r.status)}</span></span><span class="amt">${E(r.okBy || r.noBy || "")}</span><span class="meta">${E(r.name)} · ${E(r.lines.map(l => l.desc).join(", ").slice(0, 80))}</span><span class="meta">${D(r.date)}${r.poNo ? " · " + E(r.poNo) : ""}</span></button>`).join("")}</div>` : "");
+}
+function kamo() {
+  const L = reqs.filter(r => st(r) === S.quote);
+  return head2("Kamo – quotes", "Approved requisitions. Get the quote, fill in the prices and upload it; sending it makes the PO, which goes to Eddie and Pat") +
+    (L.length ? L.map(r => `<section class="card" style="margin-bottom:12px"><div class="row" style="justify-content:space-between"><b>${E(r.no)}</b><span class="muted">${D(r.date)}</span></div>
+      <p class="muted" style="margin:6px 0">Asked by ${E(r.name)} · ${E(r.cc)} · <b>Approved by ${E(r.okBy || "Eddie")}, ${D(r.okDate)}</b>${r.supplier ? " · preferred supplier " + E(r.supplier) : ""}</p>
+      ${r.backNote ? `<div class="warn">${E(r.backNote)}</div>` : ""}
+      <div class="tbl"><table><thead><tr><th>Item</th><th class="num">Qty</th><th>Machine</th><th class="num">Unit price excl. VAT</th></tr></thead><tbody>${r.lines.map((l, i) => `<tr><td>${E(l.desc)}</td><td class="num">${l.qty}</td><td>${E(l.fleet || "")}</td><td class="p"><input id="qp-${r.id}-${i}" type="number" min="0" step="0.01" inputmode="decimal"></td></tr>`).join("")}</tbody></table></div>${docsOf(r)}
+      <div class="form" style="margin-top:10px"><label>Supplier<input id="qs-${r.id}" maxlength="80" list="qSupL" value="${E(r.supplier || "")}"></label><label>Quote (photo or PDF)<input id="qf-${r.id}" type="file" accept="image/*,application/pdf"></label></div>
+      <div class="row" style="justify-content:flex-end;margin-top:10px"><button class="primary" data-rq="ksend" data-id="${r.id}">Send with the quote – make the PO</button></div></section>`).join("") + `<datalist id="qSupL">${C.suppliers().map(s => `<option value="${E(s.name)}">`).join("")}</datalist>` : `<div class="empty card"><b>No approved requisitions waiting for a quote</b></div>`);
+}
+function pat() {
+  const L = C.pos().filter(p => p.reqNo), A = L.filter(p => p.status === "Approved"), O = L.filter(p => p.status !== "Approved");
+  const open = p => { const r = reqs.find(x => x.id === p.reqNo); return r ? `<button class="primary" data-rq="open" data-id="${r.id}">${stepOf(r) >= 6 && stepOf(r) <= 8 ? "Next step" : "Open"}</button>` : ""; };
+  return head2("Pat – purchase orders", "POs made from the quotes. Once Eddie approves a PO, send it to the supplier and follow it to the invoice") +
+    (A.length ? A.map(p => poCard(p, open(p))).join("") : `<div class="empty card"><b>No approved POs waiting</b></div>`) +
+    (O.length ? `<h3 style="margin-top:18px">Waiting for Eddie, or rejected</h3>` + O.map(p => poCard(p, "")).join("") : "");
+}
+
 function form() {
   if (!draft) draft = newDraft();
   const d = draft;
@@ -153,6 +195,20 @@ export async function click(b) {
     else if (a === "back") open = "";
     else if (a === "new") { open = ""; return C.go("req"); }
     else if (a === "fil") fil = b.dataset.f;
+    else if (a === "etab") eTab = b.dataset.t;
+    else if (a === "eok") { await updateDoc(doc(C.db, "req", r.id), { status: S.quote, okBy: C.myName() || "Eddie", okDate: C.h.today(), history: hist("Approved", v("rn-" + r.id)) }); C.h.toast(r.no + " approved – sent to Kamo for the quote"); }
+    else if (a === "eno") { const n = v("rn-" + r.id); if (!n) { C.h.toast("Write why it is rejected."); return; } await updateDoc(doc(C.db, "req", r.id), { status: "Declined", noBy: C.myName() || "Eddie", noNote: n, history: hist("Rejected", n) }); C.h.toast(r.no + " rejected"); }
+    else if (a === "ksend") {
+      const prices = r.lines.map((_, i) => Number(v(`qp-${r.id}-${i}`))), sup = v("qs-" + r.id), f = $("qf-" + r.id)?.files?.[0];
+      if (!sup || prices.some(x => !(x > 0)) || !f) { C.h.toast("Fill in the supplier, a unit price for every item and attach the quote."); return; }
+      b.disabled = true; b.textContent = "Making the PO…"; const file = await C.h.readFile(f), id = "q-" + r.id + "-" + Date.now();
+      await setDoc(doc(C.db, "finFiles", id), { name: file.name, type: file.type, data: file.data, uid: C.user().uid, owner: "quote", at: Date.now() });
+      const po = await C.poFromReq(r, { supplier: sup, prices, quoteFileId: id });
+      await updateDoc(doc(C.db, "req", r.id), { quotes: arrayUnion({ supplier: sup, total: po.total, name: file.name, file: id }), pick: (r.quotes || []).length, status: S.send, poNo: po.no, qOkBy: C.myName() || "Kamo", qOkDate: C.h.today(), history: hist(`Quote from ${sup} uploaded, ${po.no} made`) });
+      C.h.toast(`${po.no} made – with Eddie to approve and Pat`); }
+    else if (a === "pook" || a === "pono") { const no = b.dataset.no, n = v("pn-" + no); if (a === "pono" && !n) { C.h.toast("Write why the PO is rejected."); return; } await C.poAct(no, a === "pook", n); C.h.toast(no + (a === "pook" ? " approved – with Pat" : " rejected")); }
+    else if (a === "popdf") return C.poPdf(b.dataset.no);
+
     else if (a === "ofile") return C.h.openFile(b.dataset.f, "finFiles");
     else if (a === "sent") { const pre = b.dataset.pre === "1"; await updateDoc(doc(C.db, "req", r.id), { status: pre ? S.pay : S.inv, prepay: pre, sentBy: C.myName() || "TKR", sentDate: C.h.today(), history: hist(`${r.poNo || "PO"} sent to the supplier` + (pre ? " – supplier wants payment first" : "")) }); C.h.toast(pre ? "Sent – now with the office for payment" : "Sent – waiting for the supplier's invoice"); }
     else if (a === "paid") { const f = $("pFile")?.files?.[0], amt = Number(v("pAmt")); if (!(amt > 0) || !f) { C.h.toast("Fill in the amount and attach the proof of payment."); return; }

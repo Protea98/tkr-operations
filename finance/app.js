@@ -99,7 +99,7 @@ const SP = { configured: () => spConfigured(spCfg), ready: () => spReady(), who:
 function start() {
   unsubs.forEach(f => f()); unsubs = []; pos = []; B.stop(); Q.stop();
   Q.init({ db, roles: { isFin, isBuy, isMgmt, isAdmin, isReqMgr, isAll: () => isAdmin() || X() }, managers: () => cfg.reqManagers || [], user: () => user, email: () => email, myName, suppliers: () => suppliers, costCentres: () => cfg.costCentres || COST_CENTRES, soft, render: () => render(),
-    go, lsSet, startPo, inOffice: () => inOffice(), h: { esc, money, fmtD, today, toast, fail, readFile, openFile, loadLib, showName } });
+    go, lsSet, startPo, poFromReq, pos: () => pos, poPdf: no => { const p = pos.find(x => x.no === no); return p ? poPdf(p) : toast("The PO is still loading. Try again."); }, poAct, inOffice: () => inOffice(), h: { esc, money, fmtD, today, toast, fail, readFile, openFile, loadLib, showName } });
   B.init({ db, roles: { isAdmin, isFin, isAppr, isMgmt, isSup, isPay, isClock, supArea }, cfg: () => cfg, pos: () => pos, suppliers: () => suppliers, user: () => user,
     myName, vatRate, COST_CENTRES, soft, render: () => render(), sp: SP, h: { esc, money, fmtD, today, toast, fail, readFile, openFile, loadLib, showName } });
   if (!user.isAnonymous) getDoc(doc(db, "fcSettings", "sharepoint")).then(async s => { spCfg = s.exists() ? s.data() : null; if (spConfigured(spCfg)) { try { await spInit(spCfg); } catch (e) { console.warn(e); } } }).catch(() => {});
@@ -121,6 +121,9 @@ function subPos() {
 const TILES = () => [
   ["buy", "Purchases", "The 8 steps from requisition to invoice", true, '<path d="M6 6h15l-1.5 9h-12z"/><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/>', Q.counts().mine],
   ["req", "Request material", "Ask for what you need – your manager approves it", true, '<path d="M9 2h6v4H9zM6 4h12v18H6z"/><path d="M9 11h6M9 15h6"/>'],
+  ["eddie", "Eddie", "Approve requisitions and POs", true, ''],
+  ["kamo", "Kamo – quotes", "Approved requisitions: upload the quote, the PO is made", true, ''],
+  ["pat", "Pat – purchase orders", "POs made from the quotes", true, ''],
   ["myreq", "My requests", "Follow the requests you made", true, '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'],
   ["qcheck", "Check quotes", "Quotes to check against what was requested", isFin(), '<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11l2 2 4-4"/>', Q.counts().toCheck],
   ["reqok", "Approve requests", "Requests from the people who report to you", isReqMgr(), '<path d="M20 6L9 17l-5-5"/>', Q.counts().toApprove],
@@ -287,7 +290,7 @@ function homeView() {
   /* for now the office home is only the calendar and purchases (the 8 agreed steps); the other finance parts are hidden until they are needed */
   const n = Q.counts(), S8 = Q.STEP8;
   return dctView() + `<section class="card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">Purchases</h2><p class="muted" style="margin:2px 0 0">Requisition to invoice, in the 8 steps agreed on 15/12/2026</p></div>
-    <div class="row" style="gap:8px"><button type="button" class="ghost" data-v="req">+ New requisition</button><button type="button" class="primary" data-v="buy">Open purchases${n.mine ? ` <span class="cnt">${n.mine} for you</span>` : ""}</button></div></div>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><button type="button" class="ghost" data-v="req">+ New requisition</button><button type="button" data-v="eddie">Eddie${Q.counts().eddie ? ` <span class="cnt">${Q.counts().eddie}</span>` : ""}</button><button type="button" data-v="kamo">Kamo – quotes${Q.counts().kamo ? ` <span class="cnt">${Q.counts().kamo}</span>` : ""}</button><button type="button" data-v="pat">Pat – POs${Q.counts().pat ? ` <span class="cnt">${Q.counts().pat}</span>` : ""}</button><button type="button" class="primary" data-v="buy">Open purchases${n.mine ? ` <span class="cnt">${n.mine} for you</span>` : ""}</button></div></div>
     <ol class="s8 big" style="margin-top:12px">${S8.map((t, i) => `<li class="${n.perStep[i] ? "now" : ""}"><b>${i + 1}</b><span>${esc(t)}</span><em>${n.perStep[i] || ""}</em></li>`).join("")}</ol>
     <div class="row" style="gap:8px;margin-top:12px">${isFin() || X() ? `<button type="button" class="ghost sm" data-v="suppliers">Suppliers</button>` : ""}${isAdmin() || X() ? `<button type="button" class="ghost sm" data-v="settings">Settings</button>` : ""}</div></section>`;
   /* eslint-disable no-unreachable */
@@ -312,6 +315,25 @@ async function startPo(p) {
   Q.close(); view = "raise"; openPo = null; render(); scrollTo(0, 0); toast(`Filled in from ${r.no}. Type the prices from the quotation and submit.`);
 }
 
+/* the PO made straight from the quote Kamo sends: requisition lines with his unit prices, the supplier and the quote file. Eddie approves it in his PO tab, Pat takes it from there */
+async function poFromReq(r, { supplier, prices, quoteFileId }) {
+  const s = suppliers.find(x => x.name.toLowerCase() === String(supplier).toLowerCase()), lines = r.lines.map((l, i) => ({ desc: l.desc, qty: Number(l.qty), price: r2(prices[i]) }));
+  let file = null; try { const d = await getDoc(doc(db, "finFiles", quoteFileId)); if (d.exists()) file = { name: d.data().name, type: d.data().type, data: d.data().data }; } catch {}
+  const seq = await nextNumber(), no = "TKR-PO-" + String(seq).padStart(4, "0"), now = Date.now(), t = sums(lines), by = myName() || "Kamo";
+  await setDoc(doc(db, "po", no), { no, seq, date: today(), uid: user.uid, raisedBy: by, raisedEmail: email || "", supplierId: s ? s.id : "", supplier, newSupplier: !s,
+    costCentre: r.cc, machine: (r.lines.find(l => l.fleet) || {}).fleet || "", reason: `${r.no}: ${r.lines.map(l => l.desc).join(", ")}`.slice(0, 200),
+    lines, vatRate: vatRate(), ...t, status: "Raised", files: file ? { quote: file.name } : {}, createdAt: now, reqNo: r.id,
+    history: [{ at: now, by, what: `Made from ${r.no} with the quote from ${supplier}` }] });
+  if (file) await saveFile(no, "quote", file, false);
+  return { no, total: t.total };
+}
+/* Eddie approves or rejects the PO in his PO tab */
+async function poAct(no, ok, note = "") {
+  const by = myName() || "Eddie", now = Date.now();
+  await updateDoc(doc(db, "po", no), ok ? { status: "Approved", approvedBy: by, approvedDate: today(), history: arrayUnion({ at: now, by, what: "Approved", note }) }
+    : { status: "Rejected", rejectedBy: by, rejectNote: note, history: arrayUnion({ at: now, by, what: "Rejected", note }) });
+}
+
 let held = false;
 /* Live updates must not wipe what someone is typing: wait until they leave the field. */
 function soft() {
@@ -328,7 +350,7 @@ function render() {
   const m = $("main");
   if (!inOffice()) { m.innerHTML = Q.isOpen() ? Q.view("myreq") : Q.view("req") + `<div style="margin-top:22px">${Q.view("myreq")}</div>`; return; }
   if (openPo) { m.innerHTML = poView(openPo); return; }
-  if (["req", "myreq", "reqok", "quotes", "qcheck", "buy"].includes(view)) { m.innerHTML = Q.view(view); return; }
+  if (["req", "myreq", "reqok", "quotes", "qcheck", "buy", "eddie", "kamo", "pat"].includes(view)) { m.innerHTML = Q.view(view); return; }
   if (view === "home") m.innerHTML = homeView();
   else if (view === "raise") m.innerHTML = raiseView();
   else if (view === "mine") m.innerHTML = listView(pos.filter(p => p.uid === user.uid), "My purchase orders", false);
