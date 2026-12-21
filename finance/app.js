@@ -289,20 +289,20 @@ function homeView() {
   const T = TILES().filter(t => t[0] !== "req"), waiting = T.reduce((k, t) => k + (Number(t[5]) || 0), 0);
   /* for now the office home is only the calendar and purchases (the 8 agreed steps); the other finance parts are hidden until they are needed */
   const n = Q.counts(), S8 = Q.STEP8;
-  return dctView() + `<section class="card"><h2 style="margin:0 0 10px">Purchases</h2>${ptabs("")}</section>`;
+  return dctView();
   /* eslint-disable no-unreachable */
   return dctView() + `<section class="card work"><button type="button" class="workhead" data-work="1" aria-expanded="${workOpen}"><span><b>All finance work</b><small>Requests, quotes, POs, invoices, payments, bank, VAT, reports, payroll, assets, suppliers and settings – all in one place</small></span>${waiting ? `<span class="cnt">${waiting} waiting</span>` : ""}<span class="chev">${workOpen ? "▲" : "▼"}</span></button>
     ${workOpen ? `<div class="worklist">${T.map(([k, t, d, , ic, n]) => `<button type="button" class="wl" data-v="${k}"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ic}</svg></span><span><b>${esc(t)}${n ? ` <span class="cnt">${n}</span>` : ""}</b><small>${esc(d)}</small></span></button>`).join("")}</div>` : ""}</section>
     ${X() ? `<p class="info" style="margin-top:14px">Open for exploring: everyone can see and use every part of Finance without signing in. Muneer or Amogelang closes it under Settings when Finance starts for real.</p>` : ""}`;
 }
 /* the purchase tabs: requisition, manager approval, procurement, purchase orders, all */
-const PT = [["req", "New requisition"], ["eddie", "Manager approval", "eddie"], ["kamo", "Procurement", "kamo"], ["pat", "Purchase orders", "pat"], ["buy", "All purchases", "mine"]];
+const PT = [["home", "Document control"], ["req", "New requisition"], ["eddie", "Manager approval", "eddie"], ["kamo", "Procurement", "kamo"], ["pat", "Purchase orders", "pat"], ["buy", "All purchases", "mine"]];
 function ptabs(cur) { const n = Q.counts();
   return `<div class="ptabs" role="tablist">${PT.map(([k, t, c]) => `<button type="button" role="tab" aria-selected="${cur === k}" class="${cur === k ? "on" : ""}" data-v="${k}">${t}${c && n[c] ? ` <span class="cnt">${n[c]}</span>` : ""}</button>`).join("")}
     <span class="sp"></span>${isFin() || X() ? `<button type="button" class="lnk" data-v="suppliers">Suppliers</button>` : ""}${isAdmin() || X() ? `<button type="button" class="lnk" data-v="settings">Settings</button>` : ""}</div>`; }
 function tabs() {
   if (!inOffice()) { $("tabs").innerHTML = ""; return; }
-  if (PT.some(([k]) => k === view)) { $("tabs").innerHTML = `<button type="button" class="ghost sm" data-v="home">‹ Finance home</button>${ptabs(view)}`; return; }
+  if (PT.some(([k]) => k === view)) { $("tabs").innerHTML = ptabs(view); return; }
   if (view !== "home" && !TILES().some(t => t[0] === view)) view = "home";
   const t = TILES().find(x => x[0] === view);
   $("tabs").innerHTML = view === "home" ? "" : `<button type="button" class="ghost sm" data-v="home">‹ Finance home</button>`;
