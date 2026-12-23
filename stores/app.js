@@ -780,24 +780,27 @@ async function seedSetList() {
   await setDoc(flag, { done: Date.now(), by: email, lines: n }); toast("Store lists loaded: Drill Stores and Rompad Stores");
 }
 
-/* ---------- December 2026: Drill Stores receiving sheet 22/12 (with the supplier invoices and delivery note), Drill Stores issue sheet 10/12
-   and the Rompad Stores sheet (received, issued, stock in hand 21/12). Lines already in the app are not added twice. ----------
+/* ---------- December 2026, all booked to Rompad Stores (Muneer, 23/12): receiving sheet 22/12, issue sheet 10/12, the Rompad sheet
+   (received, issued, stock in hand 21/12) and the deliveries of 23/12. Hydraulic oil received on 22/12 is 14. Lines already in the app are not added twice. ----------
    Rompad lines without a date on the sheet are booked on the sheet's date, 21/12; lines without a quantity are not booked.
    m = [date, kind, store, cat, itemId or "", item, unit, qty, machine, to/from, by, ref, note] */
 const DEC_ITEMS = [["rp-degr", "Other oils & lubricants", "Degreaser"], ["rp-anti", "Other oils & lubricants", "Antifreeze"], ["rp-m24n", "Fasteners", "M24 nuts"], ["rp-m20n", "Fasteners", "M20 nuts"],
   ["rp-m20x200", "Fasteners", "M20 x 200 bolts"], ["rp-m16x120", "Fasteners", "M16 x 120 bolts"], ["rp-m20w", "Fasteners", "M20 washers"], ["rp-m16x160", "Fasteners", "M16 x 160 bolts"],
-  ["rp-m16w", "Fasteners", "M16 washers"], ["rp-m20x180", "Fasteners", "M20 x 180 bolts"]];
+  ["rp-m16w", "Fasteners", "M16 washers"], ["rp-m20x180", "Fasteners", "M20 x 180 bolts"], ["rp-m27n", "Fasteners", "M27 nuts"], ["rp-m27w", "Fasteners", "M27 washers"]];
 const DEC_2026 = [
   ...[["Spares", "", "BF Goodrich KO3 AT tyre 295/70 R18", "ea", 4, "Fasfit", "20016264"], ["Spares", "", "Wheel alignment", "ea", 1, "Fasfit", "20016264"], ["Spares", "", "Tyre fit and balance", "ea", 4, "Fasfit", "20016264"],
     ["Spares", "", "Dunlop AT25 tyre 265/60 R18", "ea", 4, "Fasfit", "20016264"], ["Spares", "", "Globe H4 24V 75/70W", "ea", 6, "EDG", "41493"], ["Spares", "", "Hilux GD6 filter kit", "kit", 2, "SAC Commercial Parts", "IRT14885"],
-    ["Spares", "", "Hilux GD6 2.8 pre cabin air filter", "ea", 1, "SAC Commercial Parts", "IRT14885"], ["Fasteners", "dr-m27n", "M27 nuts", "ea", 20, "M.I.L. Mining", "INV42616"], ["Fasteners", "", "M27 washers", "ea", 20, "M.I.L. Mining", "INV42616"],
+    ["Spares", "", "Hilux GD6 2.8 pre cabin air filter", "ea", 1, "SAC Commercial Parts", "IRT14885"], ["Fasteners", "rp-m27n", "M27 nuts", "ea", 20, "M.I.L. Mining", "INV42616"], ["Fasteners", "rp-m27w", "M27 washers", "ea", 20, "M.I.L. Mining", "INV42616"],
     ["PPE", "ppe-gloves", "Gloves", "pr", 14, "M.I.L. Mining", "INV42616", "Red nitrile palm dipped"], ["PPE", "ppe-gloves", "Gloves", "pr", 36, "M.I.L. Mining", "INV42616", "Allflex, size 10 XL"],
-    ["Spares", "", "3V lithium battery CR2032 (2 pack)", "ea", 1, "M.I.L. Mining", "INV42616"], ["Hydraulic oil", "oil-hyd", "Hydraulic Oil 68", "20L", 10, "Lube Force", "IN213342"], ["Engine oil", "oil-eng", "Diesel engine oil 15W40", "20L", 1, "Lube Force", "IN213342"]]
-    .map(([cat, id, n, u, q, from, ref, note]) => ["2026-12-22", "receive", "drill", cat, id, n, u, q, "", from, "Muneer", ref, ["Delivered by Tinashe", note].filter(Boolean).join(" · ")]),
+    ["Spares", "", "3V lithium battery CR2032 (2 pack)", "ea", 1, "M.I.L. Mining", "INV42616"], ["Hydraulic oil", "oil-hyd", "Hydraulic Oil 68", "20L", 10, "Lube Force", "IN213342"], ["Hydraulic oil", "oil-hyd", "Hydraulic Oil 68", "20L", 4, "", ""], ["Engine oil", "oil-eng", "Diesel engine oil 15W40", "20L", 1, "Lube Force", "IN213342"]]
+    .map(([cat, id, n, u, q, from, ref, note]) => ["2026-12-22", "receive", "rompad", cat, id, n, u, q, "", from, "Muneer", ref, ["Delivered by Tinashe", note].filter(Boolean).join(" · ")]),
+  ...[["Hydraulic oil", "oil-hyd", "", "", 10, "Lube Force (Khaya)", "IN213348"], ["Engine oil", "oil-eng", "", "", 6, "Lube Force (Khaya)", "IN213348"], ["Grease", "", "Lithium complex EP2 grease 15 kg", "ea", 4, "Lube Force (Khaya)", "IN213348"],
+    ["Spares", "", "Combination spanner 36 mm", "ea", 1, "M.I.L. Mining", "INV42703"], ["Spares", "", "Combination spanner 41 mm", "ea", 1, "M.I.L. Mining", "INV42703"]]
+    .map(([cat, id, n, u, q, from, ref]) => ["2026-12-23", "receive", "rompad", cat, id, n, u, q, "", from, "Muneer", ref, ""]),
   ...[["M16 x 120 bolts", 40], ["M16 x 160 bolts", 40], ["M16 nuts grade 8", 100], ["M16 washers", 100], ["M16 x 200 bolts", 40], ["M20 x 200 bolts", 40], ["M20 x 150 bolts", 40], ["M20 x 180 bolts", 40], ["M20 nuts", 100],
     ["M20 washers", 100], ["M24 x 120 bolts", 80], ["M24 x 140 bolts", 80], ["M24 washers", 80], ["M24 x 120 bolts", 10], ["Pratlock 50 g stud lock", 10, "Spares"], ["Grinding disc 115 x 7.0", 20, "Spares"], ["Coogar gas", 1, "Spares", ""], ["Acetylene", 1, "Spares", ""]]
-    .map(([n, q, cat, to]) => ["2026-12-10", "issue", "drill", cat || "Fasteners", "", n, "ea", q, "", to ?? "Kudzi", "Edwin", "", "Drill Stores issue sheet 10/12"]),
-  ["2026-12-22", "issue", "drill", "Spares", "", "Material requisition", "ea", 1, "", "Tinashe", "Edwin", "", "Drill Stores issue sheet"],
+    .map(([n, q, cat, to]) => ["2026-12-10", "issue", "rompad", cat || "Fasteners", "", n, "ea", q, "", to ?? "Kudzi", "Edwin", "", "Issue sheet 10/12"]),
+  ["2026-12-22", "issue", "rompad", "Spares", "", "Material requisition", "ea", 1, "", "Tinashe", "Edwin", "", "Issue sheet 22/12"],
   ...[["2026-12-17", "oil-hyd", 5, "Outside store"], ["2026-12-20", "oil-hyd", 3, "Jaco"], ["2026-12-20", "", 2, "Jaco"], ["2026-12-21", "", 2, "Outside stores"], ["2026-12-21", "oil-hyd", 5, "Outside stores"], ["2026-12-21", "oil-hyd", 4, "Jaco"]]
     .map(([d, id, q, from]) => [d, "receive", "rompad", id ? "Hydraulic oil" : "Grease", id, id ? "Hydraulic Oil 68" : "Grease (container)", id ? "20L" : "ea", q, "", from, "Rompad Stores", "", "Rompad sheet"]),
   ["2026-12-21", "receive", "rompad", "Spares", "", "Radio intercom", "ea", 1, "", "Lazer Buwa", "Rompad Stores", "", "Rompad sheet"],
@@ -812,17 +815,19 @@ const DEC_2026 = [
 const DEC_COUNTS = [["oil-hyd", 9], ["oil-eng", 7], ["rp-degr", 2], ["rp-anti", 2], ["rp-m24n", 75], ["rp-m16x200", 16], ["rp-m24x120", 78], ["rp-m24x140", 36], ["rp-m20n", 88], ["rp-m20x150", 37], ["rp-m20x200", 38],
   ["rp-m16x120", 60], ["rp-m20w", 85], ["rp-m16x160", 36], ["rp-m16w", 87], ["rp-m20x180", 16]];
 async function seedDecember() {
-  const flag = doc(db, "stConfig", "seed-2026-12-22-sheets"); if ((await getDoc(flag)).exists()) return;
+  const flag = doc(db, "stConfig", "seed-2026-12-23-rompad-sheets"); if ((await getDoc(flag)).exists()) return;
   const cur = await getDoc(doc(db, "stConfig", "items")), list = cur.exists() ? (cur.data().list || []).slice() : DEFAULT_ITEMS.slice();
   for (const [id, cat, name] of DEC_ITEMS) if (!list.some(i => i.id === id)) list.push({ id, store: "rompad", cat, name, unit: "ea" });
   await setDoc(doc(db, "stConfig", "items"), { list }, { merge: true });
-  const have = new Set((await getDocs(query(collection(db, "stMoves"), where("date", ">=", "2026-12-01")))).docs.filter(d => !d.id.startsWith("dec22-")).map(d => dupKey(d.data())));
+  // the first load of these sheets (Drill Stores lines on Drill Stores) is taken out; a line someone logged by hand is kept and moved to Rompad Stores
+  const have = new Map(), noStore = x => dupKey({ ...x, store: "" });
+  for (const d of (await getDocs(query(collection(db, "stMoves"), where("date", ">=", "2026-12-01")))).docs) { if (d.id.startsWith("dec22-")) await deleteDoc(doc(db, "stMoves", d.id)); else have.set(noStore(d.data()), { id: d.id, store: d.data().store }); }
   let n = 0, skip = 0;
   for (const [i, [date, kind, st, cat, itemId, name, unit, qty, machine, who, by, ref, note]] of DEC_2026.entries()) {
     const it = itemId ? list.find(x => x.id === itemId) : null;
     const rec = { kind, store: st, cat, itemId: it?.id || "", item: it?.name || name, getKey: "", unit: it ? (it.unit || "") : unit, price: it?.price ? num(it.price) : 0,
       qty, date, shift: "Day", machine, ...(kind === "issue" ? { to: who } : { from: who, ref }), note, byName: by, byUid: user.uid, src: "sheet", createdAt: Date.parse(date + "T00:00:00+02:00") + (kind === "receive" ? 9 : 12) * 3600e3 + i * 1000 };
-    if (have.has(dupKey(rec))) { skip++; continue; }
+    const h = have.get(noStore(rec)); if (h) { if (h.store !== st) await setDoc(doc(db, "stMoves", h.id), { store: st }, { merge: true }); skip++; continue; }
     await setDoc(doc(db, "stMoves", `dec22-m${i}`), rec); n++;
   }
   for (const [i, [id, count]] of DEC_COUNTS.entries()) { const it = list.find(x => x.id === id);
